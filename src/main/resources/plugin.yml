@@ -29,6 +29,10 @@ commands:
     description: Flush all ships and components
     usage: "/simpleshipsplugin flush"
     permission: simpleships.flush.use
+  spawnship:
+    description: Spawn a ready-to-sail ship on the water in front of you
+    usage: "/spawnship"
+    permission: simpleships.spawnship.use
 
 permissions:
   simpleships.cleanup.use:
@@ -52,6 +56,9 @@ permissions:
 
 
     
+  simpleships.spawnship.use:
+    description: Allow use of the spawnship command
+    default: op
   simpleships.bypass-rules:
     description: Skip the ship-building rules (hull, water, shape, mast, sails)
     default: false

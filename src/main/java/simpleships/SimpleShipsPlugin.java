@@ -131,6 +131,10 @@ public class SimpleShipsPlugin extends JavaPlugin {
 			PassengerSeatManager.giveSeatToPlayer(player);
 		}
 	
+		if( commandName.equalsIgnoreCase("spawnship") ) {
+			ShipSpawner.spawn(player);
+			return true;
+		}
 		if( commandName.equalsIgnoreCase("perch")) {
 			ParrotPerchManager.givePerchToPlayer(player);
 		}

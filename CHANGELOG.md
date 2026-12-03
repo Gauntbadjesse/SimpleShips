@@ -1,5 +1,9 @@
 # Changelog
 
+## 26.3-2.2
+
+* New admin command `/spawnship` (op only, `simpleships.spawnship.use`): builds a ready-to-sail 13 x 5 ship with mast, sail, helm and two seats on the water in front of you
+
 ## 26.3-2.1
 
 * New one-block 3D helm: base plate and pedestal with angled braces carrying the wheel on the pilot's side
