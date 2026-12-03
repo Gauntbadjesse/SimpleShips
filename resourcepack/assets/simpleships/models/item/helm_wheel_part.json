@@ -8,13 +8,13 @@
   {
    "from": [
     7,
-    8,
-    9
+    3,
+    16
    ],
    "to": [
     9,
-    21,
-    13
+    5,
+    17.5
    ],
    "faces": {
     "north": {
@@ -39,46 +39,14 @@
   },
   {
    "from": [
-    7,
-    19,
-    13
-   ],
-   "to": [
-    9,
-    21,
-    14.5
-   ],
-   "faces": {
-    "north": {
-     "texture": "#wood"
-    },
-    "south": {
-     "texture": "#wood"
-    },
-    "east": {
-     "texture": "#wood"
-    },
-    "west": {
-     "texture": "#wood"
-    },
-    "up": {
-     "texture": "#wood"
-    },
-    "down": {
-     "texture": "#wood"
-    }
-   }
-  },
-  {
-   "from": [
+    0,
     -4,
-    8,
-    13.25
+    17
    ],
    "to": [
-    20,
-    32,
-    13.75
+    16,
+    12,
+    17.5
    ],
    "faces": {
     "north": {

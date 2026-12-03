@@ -187,4 +187,12 @@ if __name__ == "__main__":
     helm_console_side()
     helm_console_top()
     seat_base_side()
+    # Block models need their textures under textures/block/ (blocks atlas);
+    # item models use textures/item/.  Keep a copy of every texture in both.
+    import shutil
+    BLOCK_OUT = os.path.join(OUT, "..", "block")
+    os.makedirs(BLOCK_OUT, exist_ok=True)
+    for name in os.listdir(OUT):
+        if name.endswith(".png"):
+            shutil.copyfile(os.path.join(OUT, name), os.path.join(BLOCK_OUT, name))
     print("textures written to", os.path.abspath(OUT))

@@ -1,5 +1,10 @@
 # Changelog
 
+## 26.2-1.9
+
+* Fixed purple (missing) textures on the placed helm console and seat blocks
+* Helm wheel is smaller and mounted on the pilot side of the console, so you can see over it while steering
+
 ## 26.2-1.8
 
 * Placed helm and seat are now fully textured blocks; F3 and block-info mods (Jade) show "Ship Helm" and "Passenger Seat"

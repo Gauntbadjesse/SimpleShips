@@ -78,21 +78,28 @@ SEAT_ITEM = {
 }
 
 # ---- placed blocks: full textured cubes -------------------------------
+# Block models must use textures from textures/block/ (the blocks atlas);
+# textures/item/ ones show up purple on placed blocks.
+B = "simpleships:block/"
 HELM_CONSOLE = {"parent": "minecraft:block/cube_bottom_top",
-                "textures": {"top": T + "helm_console_top", "bottom": W,
-                             "side": T + "helm_console_side", "particle": T + "helm_console_side"}}
+                "textures": {"top": B + "helm_console_top", "bottom": B + "seat_wood",
+                             "side": B + "helm_console_side", "particle": B + "helm_console_side"}}
 SEAT_BASE = {"parent": "minecraft:block/cube_bottom_top",
-             "textures": {"top": C, "bottom": W, "side": T + "seat_base_side", "particle": W}}
+             "textures": {"top": B + "seat_cushion", "bottom": B + "seat_wood",
+                          "side": B + "seat_base_side", "particle": B + "seat_wood"}}
 
 # ---- facing parts drawn on top (origin = top-centre of the block) ----
-# Default orientation = facing north.  Helm: the pilot stands south of the
-# console looking north, so the wheel is on the console's south edge.
+# Default orientation = facing north.  Helm: the pilot sits south of the
+# console looking north, so the wheel is mounted on the console's south face.
+# It is 16px across and centred 1/4 block below the console top, so it only
+# rises 1/4 block above the console and the pilot can see over it.
 HELM_WHEEL_PART = {
     "textures": {"particle": W, "wood": W, "wheel": H},
     "elements": [
-        box([7, 8, 9], [9, 21, 13], "wood"),       # post up from the console top
-        box([7, 19, 13], [9, 21, 14.5], "wood"),   # axle into the hub
-        wheel_plane(13.25, 8),                      # wheel, bottom resting on the console
+        box([7, 3, 16], [9, 5, 17.5], "wood"),     # axle out of the console face
+        {"from": [0, -4, 17], "to": [16, 12, 17.5], "faces": {
+            "north": {"uv": [0, 0, 16, 16], "texture": "#wheel"},
+            "south": {"uv": [16, 0, 0, 16], "texture": "#wheel"}}},
     ],
 }
 # Seat: backrest along the north edge, sitter faces south.
