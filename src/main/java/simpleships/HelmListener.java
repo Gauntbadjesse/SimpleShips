@@ -136,6 +136,7 @@ public class HelmListener implements Listener {
 		ShipRegistry.add(player.getUniqueId(), ship.getUniqueIdStr());
 
 		CustomBlocks.place(console, CustomBlocks.Kind.HELM, facing);
+		CustomBlocks.spawnPilotSeat(pilotSpot, facing);
 		CustomBlockListener.playPlace(console);
 
 		if(player.getGameMode() != GameMode.CREATIVE) {

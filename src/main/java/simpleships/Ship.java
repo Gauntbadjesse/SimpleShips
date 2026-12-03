@@ -14,6 +14,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import net.kyori.adventure.bossbar.BossBar;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Axis;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -121,8 +124,8 @@ public class Ship {
 		helmAnchor.getPersistentDataContainer().set(Constants.ITEM_TYPE_KEY, PersistentDataType.STRING, Constants.SHIP_HELM_ITEM_TYPE);
 		helmAnchor.getPersistentDataContainer().set(Constants.SHIP_HELM_ID_KEY, PersistentDataType.STRING, getUniqueIdStr());
 
-		// the pilot's stool; the real helm console block sits in front of it
-		helmSeat = new HelmSeat(helmLocation.clone(), getUniqueIdStr());
+		// the old stool is hidden; HelmListener spawns the 3D pilot chair
+		helmSeat = new HelmSeat(helmLocation.clone(), getUniqueIdStr(), false);
 
 	}
 
@@ -152,10 +155,25 @@ public class Ship {
 	 * sits) and one block forward in the direction the ship faces.
 	 */
 	public Block getHelmBlock() {
+		Block spot = getPilotSpot();
+		if( spot == null )
+			return null;
+		Block ahead = spot.getRelative(CustomBlocks.faceFromYaw(shipYaw));
+		if( CustomBlocks.kindOf(ahead) == CustomBlocks.Kind.HELM )
+			return ahead;
+		for(BlockFace f : new BlockFace[]{ BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST }) {
+			Block b = spot.getRelative(f);
+			if( CustomBlocks.kindOf(b) == CustomBlocks.Kind.HELM )
+				return b;
+		}
+		return ahead;
+	}
+
+	/** Where the pilot sits: the block above the anchor's deck block. */
+	public Block getPilotSpot() {
 		if( helmAnchor == null || !helmAnchor.isValid() )
 			return null;
-		return helmAnchor.getLocation().getBlock().getRelative(BlockFace.UP)
-			.getRelative(CustomBlocks.faceFromYaw(shipYaw));
+		return helmAnchor.getLocation().getBlock().getRelative(BlockFace.UP);
 	}
 	
 	public void removeHelm() {
@@ -165,6 +183,9 @@ public class Ship {
 	/** @param clearBlock also remove the helm console block and its wheel */
 	public void removeHelm(boolean clearBlock) {
 		ShipRegistry.remove(getUniqueIdStr());
+		Block pilotSpot = getPilotSpot();
+		if( pilotSpot != null )
+			CustomBlocks.removePilotSeat(pilotSpot);
 		Block console = getHelmBlock();
 		if( clearBlock && console != null && CustomBlocks.kindOf(console) == CustomBlocks.Kind.HELM ) {
 			CustomBlocks.removeParts(console);
@@ -263,6 +284,7 @@ public class Ship {
 	}
 
 	public void doUpdate() {
+		tickHud();
 		boolean moved = false;
 		boolean turned = false;
 		Vector3f forward = new Vector3f(0,0,0);
@@ -310,12 +332,106 @@ public class Ship {
 		if( moved || turned) {
 			if(!movingBackward && wouldShipCollide(nextLocation)) {
 				stopMoving();
+				blockedAhead = true;
 			} else {
+				blockedAhead = false;
 				this.shipYaw = nextYaw;
 				moveHelm(nextLocation);
 			}
 			doMoves();
 		}
+	}
+
+	// ------------------------------------------------------------------
+	// Pilot HUD: a boss bar with speed, heading and size, plus a controls
+	// hint in the action bar while stopped.
+	// ------------------------------------------------------------------
+	private BossBar hud;
+	private Player hudPlayer;
+	private int hudTicks;
+	private boolean blockedAhead;
+
+	private void showHud() {
+		if( pilot == null )
+			return;
+		hideHud();
+		hud = BossBar.bossBar(Component.empty(), 0f, BossBar.Color.BLUE, BossBar.Overlay.NOTCHED_10);
+		hudPlayer = pilot;
+		hudTicks = 0;
+		blockedAhead = false;
+		updateHud();
+		pilot.showBossBar(hud);
+	}
+
+	private void hideHud() {
+		if( hud != null && hudPlayer != null )
+			hudPlayer.hideBossBar(hud);
+		hud = null;
+		hudPlayer = null;
+	}
+
+	private void tickHud() {
+		if( hud == null )
+			return;
+		hudTicks++;
+		if( hudTicks % 4 == 0 )
+			updateHud();
+		boolean moving = movingForward || movingBackward || autoMove;
+		if( !moving && hudTicks % 40 == 1 && hudPlayer != null )
+			hudPlayer.sendActionBar(Component.text(
+				"W/S ahead/astern  ·  A/D steer  ·  Space cruise  ·  Sprint straighten  ·  Shift leave the helm",
+				NamedTextColor.GRAY));
+	}
+
+	private void updateHud() {
+		Configuration cfg = SimpleShipsPlugin.configuration;
+		float reverseRatio = cfg.shipSpeed > 0 ? cfg.shipReverseSpeed / cfg.shipSpeed : 0.5f;
+		String state;
+		float progress;
+		BossBar.Color color;
+		NamedTextColor stateColor;
+		if( blockedAhead ) {
+			state = "Blocked ahead!";
+			progress = 0f;
+			color = BossBar.Color.RED;
+			stateColor = NamedTextColor.RED;
+		} else if( movingForward || autoMove ) {
+			state = autoMove ? "Cruising" : "Full ahead";
+			progress = speedFactor;
+			color = BossBar.Color.GREEN;
+			stateColor = NamedTextColor.GREEN;
+		} else if( movingBackward ) {
+			state = "Astern";
+			progress = speedFactor * reverseRatio;
+			color = BossBar.Color.YELLOW;
+			stateColor = NamedTextColor.YELLOW;
+		} else {
+			state = "Anchored";
+			progress = 0f;
+			color = BossBar.Color.BLUE;
+			stateColor = NamedTextColor.AQUA;
+		}
+		if( turningLeft && !turningRight )
+			state += "  ◀ port";
+		else if( turningRight && !turningLeft )
+			state += "  starboard ▶";
+
+		Component title = Component.text("⚓ ", NamedTextColor.GOLD)
+			.append(Component.text(state, stateColor))
+			.append(Component.text("   Heading ", NamedTextColor.GRAY))
+			.append(Component.text(heading(), NamedTextColor.WHITE))
+			.append(Component.text("   Sails ", NamedTextColor.GRAY))
+			.append(Component.text(Math.round(speedFactor * 100) + "%", NamedTextColor.WHITE))
+			.append(Component.text("   " + shipBlocks.size() + " blocks", NamedTextColor.DARK_GRAY));
+		hud.name(title);
+		hud.progress(Math.max(0f, Math.min(1f, progress)));
+		hud.color(color);
+	}
+
+	private String heading() {
+		float h = ((shipYaw + 180f) % 360f + 360f) % 360f;
+		String[] names = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
+		return names[Math.round(h / 45f) % 8] + " " + (Math.round(h) % 360) + "°";
 	}
 
 	private void doMoves() {
@@ -480,6 +596,7 @@ public class Ship {
 		}
 
 		pilot.sendMessage("\u00a7aShip assembled: " + assembledSummary);
+		showHud();
 		LOG(0, pilot, "Ship assembled with %d blocks bounds (%f,%f,%f) => (%f,%f,%f)   (%f,%f,%f)",
 													shipBlocks.size(),
 													shipBounds.getMinX(), shipBounds.getMinY(), shipBounds.getMinZ(),
@@ -513,6 +630,7 @@ public class Ship {
 	}
 
 	private void disassemble() {
+		hideHud();
 		Location helmLoc = helmAnchor.getLocation().clone();
 		World world = helmLoc.getWorld();
 

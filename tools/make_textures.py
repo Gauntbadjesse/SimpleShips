@@ -180,7 +180,23 @@ def seat_base_side():
     img.save(os.path.join(OUT, "seat_base_side.png"))
 
 
+def brass():
+    """16x16 polished brass with a highlight."""
+    img = Image.new("RGBA", (16, 16))
+    px = img.load()
+    for y in range(16):
+        for x in range(16):
+            i = 2
+            if (x + y) % 7 == 0:
+                i = 3
+            if x in (0, 15) or y in (0, 15):
+                i = 1
+            px[x, y] = BRASS[i] + (255,)
+    img.save(os.path.join(OUT, "brass.png"))
+
+
 if __name__ == "__main__":
+    brass()
     helm_wheel()
     seat_wood()
     seat_cushion()

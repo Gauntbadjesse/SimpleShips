@@ -1,5 +1,12 @@
 # Changelog
 
+## 26.3-2.1
+
+* New one-block 3D helm: base plate and pedestal with angled braces carrying the wheel on the pilot's side
+* New 3D captain's chair for the pilot (no longer dark), removed together with the helm
+* Breaking the helm now always finds its ship, whichever side of the pilot it is on
+* Pilot HUD: boss bar with speed state, heading, sail rating and size, plus a controls hint while stopped
+
 ## 26.3-2.0
 
 * Updated for Minecraft / Paper 26.3

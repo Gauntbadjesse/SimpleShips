@@ -124,6 +124,37 @@ public final class CustomBlocks {
 			});
 	}
 
+	static final String PILOT_SEAT_TAG = "PILOT_SEAT";
+
+	/**
+	 * The pilot's chair: a lit 3D model in the space where the pilot sits
+	 * (the block above the deck), facing the same way as the ship.
+	 */
+	public static ItemDisplay spawnPilotSeat(Block spot, BlockFace facing) {
+		Location loc = spot.getLocation().add(0.5, 0.5, 0.5);
+		loc.setYaw(UtilFuncs.getDegreesFromFace(facing));
+		loc.setPitch(0);
+		ItemStack item = ItemStack.of(Material.PAPER);
+		ItemMeta meta = item.getItemMeta();
+		meta.setItemModel(new NamespacedKey(Constants.NAME_SPACE, "pilot_seat_part"));
+		item.setItemMeta(meta);
+		return spot.getWorld().spawn(loc, ItemDisplay.class, d -> {
+				d.setItemStack(item);
+				d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
+				d.setBillboard(Display.Billboard.FIXED);
+				d.setPersistent(true);
+				d.setGravity(false);
+				d.getPersistentDataContainer().set(PART_KEY, PersistentDataType.STRING, PILOT_SEAT_TAG);
+			});
+	}
+
+	public static void removePilotSeat(Block spot) {
+		BoundingBox box = BoundingBox.of(spot).expand(0.1);
+		for(var e : spot.getWorld().getNearbyEntities(box, e -> e instanceof ItemDisplay
+																										&& PILOT_SEAT_TAG.equals(e.getPersistentDataContainer().get(PART_KEY, PersistentDataType.STRING))))
+			e.remove();
+	}
+
 	/** The display part on top of this block, if any. */
 	public static ItemDisplay findPart(Block block) {
 		BoundingBox box = new BoundingBox(block.getX(), block.getY() + 0.5, block.getZ(),

@@ -81,25 +81,79 @@ SEAT_ITEM = {
 # Block models must use textures from textures/block/ (the blocks atlas);
 # textures/item/ ones show up purple on placed blocks.
 B = "simpleships:block/"
-HELM_CONSOLE = {"parent": "minecraft:block/cube_bottom_top",
-                "textures": {"top": B + "helm_console_top", "bottom": B + "seat_wood",
-                             "side": B + "helm_console_side", "particle": B + "helm_console_side"}}
+BR = T + "brass"
+
+
+def faces(f, t, up, side):
+    return {"from": f, "to": t, "faces": {
+        "up": {"texture": "#" + up}, "down": {"texture": "#" + side},
+        "north": {"texture": "#" + side}, "south": {"texture": "#" + side},
+        "east": {"texture": "#" + side}, "west": {"texture": "#" + side}}}
+
+
+def rot(el, axis, angle, origin):
+    el["rotation"] = {"axis": axis, "angle": angle, "origin": origin}
+    return el
+
+
+# Helm block: the parts that look the same from every side (base plate,
+# pedestal, brass ring, cap).  The base plate covers the whole floor so
+# the deck under it never shows through.
+HELM_CONSOLE = {
+    "textures": {"particle": B + "helm_console_side", "side": B + "helm_console_side",
+                 "top": B + "helm_console_top", "wood": B + "seat_wood", "brass": B + "brass"},
+    "elements": [
+        faces([0, 0, 0], [16, 2, 16], "top", "side"),
+        box([5, 2, 5], [11, 10, 11], "wood"),
+        box([4.5, 9, 4.5], [11.5, 10, 11.5], "brass"),
+        faces([4, 10, 4], [12, 12, 12], "top", "side"),
+    ],
+}
 SEAT_BASE = {"parent": "minecraft:block/cube_bottom_top",
              "textures": {"top": B + "seat_cushion", "bottom": B + "seat_wood",
                           "side": B + "seat_base_side", "particle": B + "seat_wood"}}
 
-# ---- facing parts drawn on top (origin = top-centre of the block) ----
-# Default orientation = facing north.  Helm: the pilot sits south of the
-# console looking north, so the wheel is mounted on the console's south face.
-# It is 16px across and centred 1/4 block below the console top, so it only
-# rises 1/4 block above the console and the pilot can see over it.
+# ---- facing parts (item display entities) -------------------------------
+# Default orientation = facing north.
+#
+# Helm wheel part: its entity sits at the top-centre of the helm block (to
+# stay lit), so model y = block y - 8.  The pilot sits south of the helm
+# looking north, so the wheel faces south.  Everything stays inside the
+# one block: angled side braces and a strut carry an axle housing out to
+# a 14px wheel on the pilot's side, topping out level with the block top.
 HELM_WHEEL_PART = {
-    "textures": {"particle": W, "wood": W, "wheel": H},
+    "textures": {"particle": W, "wood": W, "wheel": H, "brass": BR},
     "elements": [
-        box([7, 3, 16], [9, 5, 17.5], "wood"),     # axle out of the console face
-        {"from": [0, -4, 17], "to": [16, 12, 17.5], "faces": {
+        box([6.5, 0, 11], [9.5, 3, 14.5], "wood"),                                   # axle housing
+        rot(box([3.5, -6, 10], [5, 3.5, 11.5], "wood"), "z", 22.5, [4.25, -6, 10.75]),   # left brace
+        rot(box([11, -6, 10], [12.5, 3.5, 11.5], "wood"), "z", -22.5, [11.75, -6, 10.75]),  # right brace
+        rot(box([7, 2, 7.5], [9, 4, 13], "wood"), "x", -22.5, [8, 3, 10.25]),        # strut from the cap
+        box([6, -0.5, 13.5], [10, 3.5, 14.5], "brass"),                              # brass collar
+        box([7, 0, 14.5], [9, 2, 15.75], "brass"),                                   # hub
+        {"from": [1, -6, 14.75], "to": [15, 8, 15.25], "faces": {                    # the wheel
             "north": {"uv": [0, 0, 16, 16], "texture": "#wheel"},
             "south": {"uv": [16, 0, 0, 16], "texture": "#wheel"}}},
+    ],
+}
+# Pilot chair: entity at the centre of the block above the deck, so model
+# coordinates are block coordinates.  Pilot faces north, backrest south.
+PILOT_SEAT_PART = {
+    "textures": {"particle": W, "wood": W, "cushion": C, "brass": BR},
+    "elements": [box(f, t, "wood") for f, t in (
+        ([3, 0, 3], [5, 7, 5]), ([11, 0, 3], [13, 7, 5]),
+        ([3, 0, 11], [5, 7, 13]), ([11, 0, 11], [13, 7, 13]))] + [
+        box([5, 2, 3.5], [11, 3, 4.5], "wood"),             # front crossbar
+        box([5, 2, 11.5], [11, 3, 12.5], "wood"),           # back crossbar
+        box([2, 7, 2], [14, 8.5, 14], "wood"),              # seat board
+        box([2.5, 8.5, 2.5], [13.5, 9.5, 13], "cushion"),   # cushion
+        box([2.5, 8.5, 13], [4, 18, 14.5], "wood"),         # backrest posts
+        box([12, 8.5, 13], [13.5, 18, 14.5], "wood"),
+        box([4, 11, 13.25], [12, 17, 14.25], "cushion"),    # backrest pad
+        rot(box([2, 17.5, 12.75], [14, 19, 14.75], "wood"), "x", 22.5, [8, 18.25, 13.75]),  # top rail
+        box([2, 9.5, 5], [3.5, 12, 6.5], "brass"),          # armrest knobs
+        box([12.5, 9.5, 5], [14, 12, 6.5], "brass"),
+        box([2, 12, 5], [3.5, 13, 13], "wood"),             # armrests
+        box([12.5, 12, 5], [14, 13, 13], "wood"),
     ],
 }
 # Seat: backrest along the north edge, sitter faces south.
@@ -132,6 +186,8 @@ if __name__ == "__main__":
     dump(SEAT_BASE, "assets", "simpleships", "models", "block", "seat_base.json")
     dump(HELM_WHEEL_PART, "assets", "simpleships", "models", "item", "helm_wheel_part.json")
     dump(SEAT_BACK_PART, "assets", "simpleships", "models", "item", "seat_back_part.json")
+    dump(PILOT_SEAT_PART, "assets", "simpleships", "models", "item", "pilot_seat_part.json")
+    dump(item_def("simpleships:item/pilot_seat_part"), "assets", "simpleships", "items", "pilot_seat_part.json")
 
     dump(item_def("simpleships:item/ship_helm"), "assets", "simpleships", "items", "ship_helm.json")
     dump(item_def("simpleships:item/passenger_seat"), "assets", "simpleships", "items", "passenger_seat.json")
