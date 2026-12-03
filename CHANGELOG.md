@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.3-2.6
+
+* Smooth walking on a sailing ship: players are moved with the deck by a relative nudge that keeps their own
+  walking and momentum (falls back to teleports if the server internals don't match)
+* Deck barriers and carrying follow the hull as it is drawn, and correct for each player's ping
+
 ## 26.3-2.5
 
 * Get up from the helm while under way: the ship keeps sailing at her gear; right-click the wheel to take it again

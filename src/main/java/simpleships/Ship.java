@@ -378,7 +378,7 @@ public class Ship {
 		boolean settling = Math.abs(old.getY() - rideY) > 0.001;
 
 		if( !moving && !turning && !settling ) {
-			deck.update(old, oldYaw, old, oldYaw);
+			updateDeck();
 			tickHud();
 			// left alone, stopped and sound: drop anchor (back to blocks)
 			if( pilot == null && gear == GEAR_STOP && !damage.isDamaged() ) {
@@ -411,14 +411,14 @@ public class Ship {
 			float impact = Math.abs(currentSpeed) / Math.max(0.0001f, cfg.shipSpeed);
 			stopMoving();
 			damage.onCrash(impact);
-			deck.update(old, oldYaw, old, oldYaw);
+			updateDeck();
 			hudTicks = 1;
 			return;
 		}
 		this.shipYaw = nextYaw;
 		moveHelm(nextLocation);
 		doMoves();
-		deck.update(old, oldYaw, nextLocation, nextYaw);
+		updateDeck();
 		updateChunkTickets();
 		tickHud();
 	}
@@ -1606,11 +1606,28 @@ public class Ship {
 		return gear != GEAR_STOP || Math.abs(currentSpeed) > 0.001f;
 	}
 
+	// The hull as players see it: display entities glide to each new position
+	// over teleport-duration ticks, so the drawn hull trails the real one.
+	private ShipDeck.Pose drawn;
+
+	private void updateDeck() {
+		Location a = helmAnchor.getLocation();
+		ShipDeck.Pose from = drawn != null ? drawn : new ShipDeck.Pose(a.getX(), a.getY(), a.getZ(), shipYaw);
+		float n = Math.max(1, SimpleShipsPlugin.configuration.teleportDuration);
+		drawn = new ShipDeck.Pose(from.x() + (a.getX() - from.x()) / n, a.getY(), from.z() + (a.getZ() - from.z()) / n,
+														UtilFuncs.wrapDegrees(from.yaw() + UtilFuncs.wrapDegrees(shipYaw - from.yaw()) / n));
+		if( Math.abs(drawn.x() - a.getX()) < 1e-4 && Math.abs(drawn.z() - a.getZ()) < 1e-4
+				&& Math.abs(UtilFuncs.wrapDegrees(drawn.yaw() - shipYaw)) < 1e-3 )
+			drawn = new ShipDeck.Pose(a.getX(), a.getY(), a.getZ(), shipYaw);
+		deck.update(a.getWorld(), from, drawn);
+	}
+
 	/** Just assembled: remember the waterline, size and helm, spawn the helm hitbox. */
 	private void startSailing() {
 		assembled = true;
 		idleTicks = 0;
 		baseAnchorY = helmAnchor.getLocation().getY();
+		drawn = null;
 		radius = 1f;
 		helmOffset = null;
 		for(MaterializedBlock mb : shipBlocks) {

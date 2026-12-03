@@ -8,6 +8,7 @@ package simpleships;
  */
 
 import io.papermc.paper.entity.TeleportFlag;
+import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -29,21 +30,35 @@ import org.bukkit.util.BoundingBox;
  *
  * The hull of a sailing ship is made of display entities, which have no
  * collision.  Around every player near the ship this places invisible
- * barrier blocks wherever the hull currently is (the floor under them and
- * any wall, rail or mast beside them) and takes them away again once the
- * player or the ship has moved on.  Players standing on the ship are
- * carried along with it as it sails and turns.
+ * barrier blocks wherever the hull is drawn (the floor under them and any
+ * wall, rail or mast beside them) and takes them away again once the
+ * player or the ship has moved on.  Players on the ship are carried with
+ * it every tick by a relative nudge (see {@link SmoothCarry}), so they
+ * keep walking normally while the deck moves under them.
+ *
+ * Everything here follows the hull as the client draws it: display
+ * entities glide toward each new position over teleport-duration ticks,
+ * so the drawn hull trails the true one a little.  Carrying players and
+ * placing barriers by that same trailing pose keeps them glued to what
+ * they see.
  */
 final class ShipDeck {
+	/** A ship pose: anchor x/y/z and yaw. */
+	record Pose(double x, double y, double z, float yaw) {}
+
 	private final Ship ship;
 	/** barrier blocks we placed, and what was there before */
 	private final Map<Block, BlockData> barriers = new HashMap<>();
-	/** pose (anchor x, anchor z, yaw) of the ship when each rider was last carried */
-	private final Map<UUID, double[]> lastPose = new HashMap<>();
-	private final Map<UUID, Integer> lastCarry = new HashMap<>();
-	/** players standing on the ship this tick */
+	/** players standing on the ship */
 	private final Set<UUID> onboard = new HashSet<>();
+	/** fallback (absolute teleport) bookkeeping, only used if SmoothCarry is unavailable */
+	private final Map<UUID, Pose> fallbackPose = new HashMap<>();
+	private final Map<UUID, Integer> fallbackTick = new HashMap<>();
 	private int tick;
+	/** drawn poses of the last ticks, newest first */
+	private final ArrayDeque<Pose> history = new ArrayDeque<>();
+	private Set<Long> cachedCells;
+	private Pose cachedPose;
 
 	ShipDeck(Ship ship) {
 		this.ship = ship;
@@ -62,45 +77,54 @@ final class ShipDeck {
 	}
 
 	/** World blocks the solid parts of the hull are in, for a ship pose. */
-	private Set<Long> occupancy(Location anchor, float yaw) {
+	private Set<Long> occupancy(Pose pose) {
 		Set<Long> cells = new HashSet<>();
-		double th = Math.toRadians(ship.shipYawAtAssemble - yaw);
+		double th = Math.toRadians(ship.shipYawAtAssemble - pose.yaw());
 		double c = Math.cos(th), s = Math.sin(th);
 		for(MaterializedBlock mb : ship.shipBlocks) {
 			if( mb.data() == null || !mb.data().getMaterial().isSolid() )
 				continue;
 			var o = mb.offset();
-			double x = anchor.getX() + o.x * c + o.z * s;
-			double z = anchor.getZ() - o.x * s + o.z * c;
-			double y = anchor.getY() + 0.05 + o.y;
+			double x = pose.x() + o.x * c + o.z * s;
+			double z = pose.z() - o.x * s + o.z * c;
+			double y = pose.y() + 0.05 + o.y;
 			cells.add(key((int)Math.floor(x), (int)Math.floor(y), (int)Math.floor(z)));
 		}
 		return cells;
 	}
 
-	/**
-	 * Called every ship update after the ship moved from (oldAnchor, oldYaw)
-	 * to (newAnchor, newYaw).  Carries riders and refreshes the barriers.
-	 */
-	void update(Location oldAnchor, float oldYaw, Location newAnchor, float newYaw) {
+	/** Where a point riding the ship ends up when the ship goes from one pose to the next. */
+	private static double[] follow(double px, double pz, Pose from, Pose to) {
+		double th = Math.toRadians(from.yaw() - to.yaw());
+		double c = Math.cos(th), s = Math.sin(th);
+		double vx = px - from.x(), vz = pz - from.z();
+		return new double[]{ to.x() + vx * c + vz * s, to.z() - vx * s + vz * c };
+	}
+
+	/** Called every ship update with the drawn pose of the hull last tick and now. */
+	void update(World world, Pose from, Pose to) {
 		tick++;
 		if( !SimpleShipsPlugin.configuration.walkableDecks ) {
 			clear();
 			return;
 		}
-		World world = newAnchor.getWorld();
-		Collection<Player> near = world.getNearbyPlayers(newAnchor, ship.radius + 5);
+		Location centre = new Location(world, to.x(), to.y(), to.z());
+		Collection<Player> near = world.getNearbyPlayers(centre, ship.radius + 6);
 		if( near.isEmpty() ) {
-			clearBarriers(new HashSet<>());
-			onboard.clear();
-			lastPose.clear();
-			lastCarry.clear();
+			clear();
 			return;
 		}
 
-		boolean posed = oldAnchor.getX() != newAnchor.getX() || oldAnchor.getZ() != newAnchor.getZ() || oldYaw != newYaw;
-		Set<Long> before = occupancy(oldAnchor, oldYaw);
-		Set<Long> after = posed ? occupancy(newAnchor, newYaw) : before;
+		boolean posed = from.x() != to.x() || from.z() != to.z() || from.yaw() != to.yaw();
+		history.addFirst(to);
+		while( history.size() > 40 )
+			history.removeLast();
+		if( cachedCells == null || !to.equals(cachedPose) ) {
+			cachedCells = occupancy(to);
+			cachedPose = to;
+		}
+		Set<Long> cells = cachedCells;
+		float dYaw = UtilFuncs.wrapDegrees(to.yaw() - from.yaw());
 
 		Set<UUID> nowOnboard = new HashSet<>();
 		Set<Block> needed = new HashSet<>();
@@ -108,18 +132,25 @@ final class ShipDeck {
 			if( p.getGameMode() == GameMode.SPECTATOR || p.isDead() || p.getVehicle() != null || p.isFlying() )
 				continue;
 			Location loc = p.getLocation();
-			if( isStandingOnShip(world, loc, before) ) {
-				UUID id = p.getUniqueId();
-				nowOnboard.add(id);
-				lastPose.putIfAbsent(id, new double[]{ oldAnchor.getX(), oldAnchor.getZ(), oldYaw });
-				loc = carry(p, loc, newAnchor, newYaw);
+			// the server hears where a player is about one ping late, when the deck
+			// they stand on was where it was one ping ago: move that to the deck now
+			Pose seen = poseAgo((int)Math.round(p.getPing() / 50.0));
+			double[] now = follow(loc.getX(), loc.getZ(), seen, to);
+			boolean wasOnboard = onboard.contains(p.getUniqueId());
+			if( isOnShip(world, now[0], loc.getY(), now[1], cells, wasOnboard) ) {
+				nowOnboard.add(p.getUniqueId());
+				if( posed ) {
+					double[] was = follow(loc.getX(), loc.getZ(), seen, from);
+					if( !SmoothCarry.carry(p, now[0] - was[0], 0, now[1] - was[1], dYaw) )
+						fallbackCarry(p, loc, from, to);
+				}
 			}
-			collectBarriers(world, p, loc, after, needed);
+			collectBarriers(world, now[0], loc.getY(), now[1], cells, needed);
 		}
-		lastPose.keySet().retainAll(nowOnboard);
-		lastCarry.keySet().retainAll(nowOnboard);
 		onboard.clear();
 		onboard.addAll(nowOnboard);
+		fallbackPose.keySet().retainAll(nowOnboard);
+		fallbackTick.keySet().retainAll(nowOnboard);
 
 		for(Block b : needed) {
 			if( barriers.containsKey(b) )
@@ -133,17 +164,26 @@ final class ShipDeck {
 		clearBarriers(needed);
 	}
 
-	/** Something of the ship within three blocks below the player's feet, or one of our barriers. */
-	private boolean isStandingOnShip(World world, Location loc, Set<Long> cells) {
-		int bx = loc.getBlockX(), bz = loc.getBlockZ();
-		int fy = (int)Math.floor(loc.getY() + 0.001);
-		for(int y = fy - 1; y >= fy - 3; y--) {
-			if( cells.contains(key(bx, y, bz)) || barriers.containsKey(world.getBlockAt(bx, y, bz)) )
-				return true;
+	/**
+	 * On board: part of the ship or one of our barriers within three blocks
+	 * below.  Someone already on board stays on board while anything of the
+	 * ship is under the blocks around them (the server sees players a few
+	 * ticks late, so near the rail they can look like they stepped off).
+	 */
+	private boolean isOnShip(World world, double x, double y, double z, Set<Long> cells, boolean wasOnboard) {
+		int bx = (int)Math.floor(x), bz = (int)Math.floor(z);
+		int fy = (int)Math.floor(y + 0.001);
+		int reach = wasOnboard ? 1 : 0;
+		for(int dx = -reach; dx <= reach; dx++) {
+			for(int dz = -reach; dz <= reach; dz++) {
+				for(int by = fy - 1; by >= fy - 3; by--) {
+					if( cells.contains(key(bx + dx, by, bz + dz)) || barriers.containsKey(world.getBlockAt(bx + dx, by, bz + dz)) )
+						return true;
+				}
+			}
 		}
-		// standing on the edge of a barrier next to the column they are in
-		Block under = world.getBlockAt(bx, fy - 1, bz);
-		if( under.getType().isAir() ) {
+		// standing on the edge of a barrier beside the column they are in
+		if( !wasOnboard && world.getBlockAt(bx, fy - 1, bz).getType().isAir() ) {
 			for(int dx = -1; dx <= 1; dx++)
 				for(int dz = -1; dz <= 1; dz++)
 					if( barriers.containsKey(world.getBlockAt(bx + dx, fy - 1, bz + dz)) )
@@ -152,57 +192,62 @@ final class ShipDeck {
 		return false;
 	}
 
-	/**
-	 * Move a rider with the ship.  Teleports are spaced by the player's ping
-	 * so the client has confirmed the last one before the next is sent.
-	 */
-	private Location carry(Player p, Location loc, Location newAnchor, float newYaw) {
-		UUID id = p.getUniqueId();
-		double[] pose = lastPose.get(id);
-		if( pose[0] == newAnchor.getX() && pose[1] == newAnchor.getZ() && pose[2] == newYaw )
-			return loc;
-		int interval = Math.max(1, Math.min(6, 1 + p.getPing() / 50));
-		Integer last = lastCarry.get(id);
-		if( last != null && tick - last < interval )
-			return loc;
-
-		double th = Math.toRadians(pose[2] - newYaw);
-		double c = Math.cos(th), s = Math.sin(th);
-		double vx = loc.getX() - pose[0], vz = loc.getZ() - pose[1];
-		Location target = loc.clone();
-		target.setX(newAnchor.getX() + vx * c + vz * s);
-		target.setZ(newAnchor.getZ() - vx * s + vz * c);
-		target.setYaw(loc.getYaw() + (newYaw - (float)pose[2]));
-
-		p.teleport(target, TeleportFlag.Relative.VELOCITY_X, TeleportFlag.Relative.VELOCITY_Y,
-							 TeleportFlag.Relative.VELOCITY_Z, TeleportFlag.Relative.VELOCITY_ROTATION);
-		pose[0] = newAnchor.getX();
-		pose[1] = newAnchor.getZ();
-		pose[2] = newYaw;
-		lastCarry.put(id, tick);
-		return target;
+	private Pose poseAgo(int ticks) {
+		Pose last = null;
+		int i = 0;
+		for(Pose p : history) {
+			last = p;
+			if( i++ >= ticks )
+				break;
+		}
+		return last;
 	}
 
-	/** Floor under the player and walls beside them, wherever the hull is. */
-	private void collectBarriers(World world, Player p, Location loc, Set<Long> cells, Set<Block> needed) {
-		int px = loc.getBlockX(), pz = loc.getBlockZ();
-		int fy = (int)Math.floor(loc.getY() + 0.001);
-		BoundingBox body = p.getBoundingBox().clone().shift(loc.getX() - p.getX(), loc.getY() - p.getY(), loc.getZ() - p.getZ());
-		for(int dx = -1; dx <= 1; dx++) {
-			for(int dz = -1; dz <= 1; dz++) {
-				int x = px + dx, z = pz + dz;
-				for(int y = fy - 1; y >= fy - 3; y--) {
-					if( cells.contains(key(x, y, z)) ) {
-						Block b = world.getBlockAt(x, y, z);
-						if( !body.overlaps(BoundingBox.of(b)) )
+	/** Old way, only if the smooth nudge is not available: an absolute teleport spaced by ping. */
+	private void fallbackCarry(Player p, Location loc, Pose from, Pose to) {
+		UUID id = p.getUniqueId();
+		Pose last = fallbackPose.computeIfAbsent(id, k -> from);
+		int interval = Math.max(1, Math.min(6, 1 + p.getPing() / 50));
+		Integer t = fallbackTick.get(id);
+		if( t != null && tick - t < interval )
+			return;
+		double[] next = follow(loc.getX(), loc.getZ(), last, to);
+		Location target = loc.clone();
+		target.setX(next[0]);
+		target.setZ(next[1]);
+		target.setYaw(loc.getYaw() + UtilFuncs.wrapDegrees(to.yaw() - last.yaw()));
+		p.teleport(target, TeleportFlag.Relative.VELOCITY_X, TeleportFlag.Relative.VELOCITY_Y,
+							 TeleportFlag.Relative.VELOCITY_Z, TeleportFlag.Relative.VELOCITY_ROTATION);
+		fallbackPose.put(id, to);
+		fallbackTick.put(id, tick);
+	}
+
+	/**
+	 * Floor under the player (wide, because the server sees them a little
+	 * late) and walls right beside them.  Never inside the space they might
+	 * be standing in.
+	 */
+	private void collectBarriers(World world, double x, double y, double z, Set<Long> cells, Set<Block> needed) {
+		int px = (int)Math.floor(x), pz = (int)Math.floor(z);
+		int fy = (int)Math.floor(y + 0.001);
+		BoundingBox body = new BoundingBox(x - 0.32, y + 0.01, z - 0.32, x + 0.32, y + 1.8, z + 0.32);
+		for(int dx = -2; dx <= 2; dx++) {
+			for(int dz = -2; dz <= 2; dz++) {
+				int bx = px + dx, bz = pz + dz;
+				for(int by = fy - 1; by >= fy - 3; by--) {
+					if( cells.contains(key(bx, by, bz)) ) {
+						Block b = world.getBlockAt(bx, by, bz);
+						if( !BoundingBox.of(b).overlaps(body) )
 							needed.add(b);
 						break;
 					}
 				}
-				for(int y = fy; y <= fy + 1; y++) {
-					if( cells.contains(key(x, y, z)) ) {
-						Block b = world.getBlockAt(x, y, z);
-						if( !body.overlaps(BoundingBox.of(b)) )
+				if( Math.abs(dx) > 1 || Math.abs(dz) > 1 )
+					continue;
+				for(int by = fy; by <= fy + 1; by++) {
+					if( cells.contains(key(bx, by, bz)) ) {
+						Block b = world.getBlockAt(bx, by, bz);
+						if( !BoundingBox.of(b).overlaps(body) )
 							needed.add(b);
 					}
 				}
@@ -226,7 +271,9 @@ final class ShipDeck {
 	void clear() {
 		clearBarriers(new HashSet<>());
 		onboard.clear();
-		lastPose.clear();
-		lastCarry.clear();
+		fallbackPose.clear();
+		fallbackTick.clear();
+		history.clear();
+		cachedCells = null;
 	}
 }
