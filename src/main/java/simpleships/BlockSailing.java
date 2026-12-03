@@ -67,6 +67,7 @@ final class BlockSailing {
 
 	/** quarter turns clockwise since setting sail (for the hull memory) */
 	private int quarter;
+	private float shellYaw;
 	/** hull blocks at or below the waterline, in the frame the ship had when she set sail */
 	private final Set<Long> shell = new HashSet<>();
 	private final List<int[]> shellList = new ArrayList<>();
@@ -171,6 +172,8 @@ final class BlockSailing {
 	}
 
 	private int maxBlocks(Player pilot) {
+		if( pilot == null )
+			return 20000;
 		Configuration lim = ShipRules.sizeLimitsFor(pilot);
 		return lim.maxBlocks == -1 ? 20000 : lim.maxBlocks;
 	}
@@ -224,8 +227,21 @@ final class BlockSailing {
 
 		// rescan now the waterline is known (for the hold)
 		scan(maxBlocks(pilot));
+		if( !shellList.isEmpty() ) {
+			inspect(true);
+			if( holes > 0 ) {
+				pilot.sendMessage("\u00a7cFill the " + holes + (holes == 1 ? " hole" : " holes") + " in her hull before she can sail.");
+				active = true;
+				return false;
+			}
+		}
+		if( flooding > 0.25f ) {
+			pilot.sendMessage("\u00a7cShe still has water in her - wait for the crew to bail her out.");
+			active = true;
+			return false;
+		}
 		ship.radius = (float)(Math.max(box.getWidthX(), box.getWidthZ()) / 2 + 3);
-		quarter = 0;
+		shellYaw = ship.shipYaw;
 		shell.clear();
 		shellList.clear();
 		Block pv = pivot();
@@ -242,10 +258,8 @@ final class BlockSailing {
 		holes = 0;
 		overloaded = listing = false;
 		lastNotice.clear();
-		active = true;
+		active = false;
 		ticks = 0;
-		updateTickets();
-		pilot.sendMessage("§aShip ready: " + rules.summary());
 		return true;
 	}
 
@@ -265,8 +279,13 @@ final class BlockSailing {
 	}
 
 	/** world offset from the pivot -> frame at setting sail */
+	private int turns() {
+		int q = Math.round(UtilFuncs.wrapDegrees(ship.shipYaw - shellYaw) / 90f);
+		return ((q % 4) + 4) % 4;
+	}
+
 	private int[] toLocal(int rx, int rz) {
-		for(int i = 0; i < ((quarter % 4) + 4) % 4; i++) {
+		for(int i = 0; i < turns(); i++) {
 			int t = rx;
 			rx = rz;
 			rz = -t;
@@ -275,7 +294,7 @@ final class BlockSailing {
 	}
 
 	private int[] toWorld(int lx, int lz) {
-		for(int i = 0; i < ((quarter % 4) + 4) % 4; i++) {
+		for(int i = 0; i < turns(); i++) {
 			int t = lx;
 			lx = -lz;
 			lz = t;
@@ -304,86 +323,23 @@ final class BlockSailing {
 				sinkStep();
 			return;
 		}
-
-		if( ship.pilot == null ) {
-			ship.turningLeft = false;
-			ship.turningRight = false;
-			if( ship.gear != Ship.GEAR_STOP && world.getNearbyPlayers(ship.helmAnchor.getLocation(), 96).isEmpty() )
-				ship.gear = Ship.GEAR_STOP;
-		}
-
-		// throttle and rudder ease in and out
-		float power = Ship.GEAR_POWER[ship.gear];
-		float target = (power >= 0 ? power * cfg.shipSpeed : power * cfg.shipReverseSpeed)
-			* ship.speedFactor * (1f - 0.6f * flooding);
-		float accel = Math.max(0.002f, cfg.shipSpeed / 40f);
-		if( ship.currentSpeed < target )
-			ship.currentSpeed = Math.min(target, ship.currentSpeed + accel);
-		else if( ship.currentSpeed > target )
-			ship.currentSpeed = Math.max(target, ship.currentSpeed - accel * 1.5f);
-		float maxTurn = 2.5f;
-		float turnTarget = (ship.turningRight ? maxTurn : 0f) - (ship.turningLeft ? maxTurn : 0f);
-		if( ship.turnRate < turnTarget )
-			ship.turnRate = Math.min(turnTarget, ship.turnRate + 0.25f);
-		else if( ship.turnRate > turnTarget )
-			ship.turnRate = Math.max(turnTarget, ship.turnRate - 0.25f);
-		heading = UtilFuncs.wrapDegrees(heading + ship.turnRate);
-
-		boolean moved = false;
-		// the hull swings round once the heading is more than 45 degrees off the bow
-		float off = UtilFuncs.wrapDegrees(heading - ship.shipYaw);
-		if( Math.abs(off) > 45f ) {
-			int dir = off > 0 ? 1 : -1;
-			Block blocked = move(0, 0, 0, dir);
-			if( blocked == null ) {
-				moved = true;
-			} else {
-				heading = UtilFuncs.wrapDegrees(ship.shipYaw + 44f * dir);
-				ship.turnRate = 0;
-				crash(blocked, 0f);
-			}
-		}
-
-		// one block at a time along the heading (diagonals are a staircase)
-		if( Math.abs(ship.currentSpeed) > 0.0001f ) {
-			double h = Math.toRadians(heading);
-			accX += -Math.sin(h) * ship.currentSpeed;
-			accZ += Math.cos(h) * ship.currentSpeed;
-			int dx = accX >= 1 ? 1 : accX <= -1 ? -1 : 0;
-			int dz = accZ >= 1 ? 1 : accZ <= -1 ? -1 : 0;
-			if( dx != 0 || dz != 0 ) {
-				Block blocked = move(dx, 0, dz, 0);
-				if( blocked == null ) {
-					accX -= dx;
-					accZ -= dz;
-					moved = true;
-				} else {
-					float impact = Math.abs(ship.currentSpeed) / Math.max(0.0001f, cfg.shipSpeed);
-					accX = accZ = 0;
-					crash(blocked, impact);
-				}
-			}
-		} else {
-			accX *= 0.9;
-			accZ *= 0.9;
-		}
-
-		if( moved || ticks % 10 == 0 )
-			inspect(moved);
+		if( ship.assembled )
+			return; // under way she is checked when she anchors
+		if( ticks % 10 == 0 )
+			inspect(false);
 		flood(cfg);
 		if( sinking )
 			return;
-
 		if( ticks % 20 == 0 && hasTrouble() )
 			ship.crewActionBar(status(), true);
 		if( ticks % 10 == 0 )
 			for(Block h : holeBlocks)
 				world.spawnParticle(Particle.SPLASH, h.getLocation().add(0.5, 1.0, 0.5), 10, 0.3, 0.1, 0.3, 0.2);
-
 		updateTickets();
-		// nobody at the helm, stopped and sound: nothing left to do
-		if( ship.pilot == null && !isUnderway() && !hasTrouble() )
-			stop();
+		if( !hasTrouble() ) {
+			active = false;
+			clearTickets();
+		}
 	}
 
 	/** Holes, load and balance, from the latest scan. */
@@ -491,10 +447,17 @@ final class BlockSailing {
 	// Crashing and sinking
 	// ------------------------------------------------------------------
 
+	void breach(Block at, float impact) {
+		crash(at, impact);
+	}
+
 	private void crash(Block at, float impact) {
 		Configuration cfg = SimpleShipsPlugin.configuration;
+		world = at.getWorld();
 		ship.stopMoving();
 		heading = ship.shipYaw;
+		if( waterline == Integer.MIN_VALUE || !scan(maxBlocks(ship.pilot)) )
+			return;
 		Location loc = at.getLocation().add(0.5, 0.5, 0.5);
 		if( !cfg.damageEnabled || impact * 100f < cfg.minImpactPercent ) {
 			world.playSound(loc, Sound.BLOCK_WOOD_HIT, 1f, 0.6f);
@@ -519,7 +482,9 @@ final class BlockSailing {
 		world.playSound(loc, Sound.BLOCK_WOOD_BREAK, 2f, 0.5f);
 		world.playSound(loc, Sound.ENTITY_GENERIC_SPLASH, 1.5f, 0.8f);
 		ship.crewMessage("§c§lCRASH! §cThe hull is holed - fill the holes with blocks before she floods!");
+		active = true;
 		inspect(false);
+		updateTickets();
 	}
 
 	private void startSinking() {

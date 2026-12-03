@@ -1,5 +1,16 @@
 # Changelog
 
+## 26.3-3.1
+
+* Smooth sailing is back: under way the ship glides; the moment she stops she drops anchor and is real blocks
+  again, so you walk, build and use everything on board normally
+* Players standing on deck when she sets sail hold on where they stand (shown seated) until she anchors;
+  the pilot's Shift under way means all stop
+* Push W (or S) at the helm to set sail; Space or Shift brings her to a stop and she anchors by herself
+* Ramming something stops her, she anchors and the hull is holed for real: fill the holes with blocks before
+  she floods and sinks. Top-heavy or lopsided ships also take on water. She can't sail until the holes are filled.
+* Less chat: no 'Ship assembled' message; ongoing trouble only in the action bar
+
 ## 26.3-3.0
 
 * Ships now sail as real blocks, one block at a time: every block keeps its hitbox, players walk on deck like

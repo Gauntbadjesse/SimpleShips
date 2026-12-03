@@ -322,9 +322,26 @@ public class HelmListener implements Listener {
 		}
 	}
 
+	/** Under way, the pilot and crew can't let go (they would drop through the gliding hull). */
+	@EventHandler(ignoreCancelled = true)
+	public void onLetGo(org.bukkit.event.entity.EntityDismountEvent event) {
+		if( !(event.getDismounted() instanceof org.bukkit.entity.ItemDisplay mount) )
+			return;
+		if( !Ship.MOUNT_TAG.equals(mount.getPersistentDataContainer().get(Ship.CONTROL_KEY, PersistentDataType.STRING)) )
+			return;
+		String id = mount.getPersistentDataContainer().get(Constants.SHIP_HELM_ID_KEY, PersistentDataType.STRING);
+		Ship ship = id == null ? null : shipById.get(id);
+		if( ship == null || !ship.assembled || ship.releasing )
+			return;
+		event.setCancelled(true);
+		if( event.getEntity() instanceof Player p && !p.equals(ship.pilot) )
+			p.sendActionBar(net.kyori.adventure.text.Component.text("Hold on - you can get up once she anchors",
+				net.kyori.adventure.text.format.NamedTextColor.YELLOW));
+	}
+
 	public void doUpdate() {
 		for(Ship ship : shipById.values()) {
-			if( ship.isPiloted() || ship.sailing.active ) {
+			if( ship.isPiloted() || ship.sailing.active || ship.assembled ) {
 				ship.doUpdate();
 			}
 		}
