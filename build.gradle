@@ -14,7 +14,7 @@ static def getTime() {
 }
 
 // Set version to version property if supplied
-String shortVersion = "26.3-2.3"
+String shortVersion = "26.3-2.4"
 if (hasProperty('ver')) {
     if (ver.charAt(0) == "v") {
         shortVersion = ver.substring(1).toUpperCase()

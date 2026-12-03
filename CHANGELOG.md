@@ -1,5 +1,10 @@
 # Changelog
 
+## 26.3-2.4
+
+* Fixed the pilot stuttering while sailing: the pilot now rides an invisible display entity that moves
+  in step with the hull, instead of an armor stand that only updated every 3 ticks
+
 ## 26.3-2.3
 
 * Throttle: tap W to go up a gear (Astern, Stop, Slow, Half, Full ahead), tap S to go down; Space is all stop

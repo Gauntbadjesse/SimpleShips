@@ -16,7 +16,9 @@ import java.util.Set;
 import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import io.papermc.paper.entity.TeleportFlag;
 import org.bukkit.Axis;
+import org.bukkit.entity.ItemDisplay;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -220,7 +222,7 @@ public class Ship {
 			LOG(0,player,"A player is already manning this vessel: %s", getUniqueIdStr());
 			return;
 		}
-		helmAnchor.addPassenger(player);
+		mountPilot(player);
 		pilot = player;
 		assemble();
 		if(canAssemble)
@@ -511,7 +513,7 @@ public class Ship {
 			respawns.clear();
 			otherDisplayEntities.clear();
 			interactions.clear();
-			helmAnchor.removePassenger(pilot);
+			dismountPilot();
 			pilot = null;
 			return;
 		}
@@ -774,7 +776,7 @@ public class Ship {
 
 		moveHelm(helmLoc);
 		if( pilot != null )
-			helmAnchor.removePassenger(pilot);
+			dismountPilot();
 		
 		stopMoving();
 		moveAllComponents(helmLoc);
@@ -1475,6 +1477,43 @@ public class Ship {
 	private void moveHelm(Location loc) {
 		helmAnchor.teleport(loc);
 		helmSeat.teleport(loc);
+		if( pilotMount != null && pilotMount.isValid() )
+			pilotMount.teleport(mountLocation(loc), TeleportFlag.EntityState.RETAIN_PASSENGERS);
+	}
+
+	// ------------------------------------------------------------------
+	// The pilot rides an invisible display entity, not the armor stand.
+	// Armor stands only send their position every 3 ticks while the ship's
+	// block displays update every tick, so a pilot on the stand jittered
+	// against the deck.  A display updates and interpolates exactly like
+	// the hull, so the pilot glides with it.
+	// ------------------------------------------------------------------
+	private ItemDisplay pilotMount;
+
+	private Location mountLocation(Location anchor) {
+		// a display's rider sits at its origin; the stand's rider sat on its top
+		return anchor.clone().add(0, helmAnchor.getHeight(), 0);
+	}
+
+	private void mountPilot(Player player) {
+		dismountPilot();
+		Location loc = mountLocation(helmAnchor.getLocation());
+		pilotMount = loc.getWorld().spawn(loc, ItemDisplay.class, d -> {
+				d.setPersistent(false);
+				d.setGravity(false);
+				d.setInterpolationDelay(-1);
+				d.setTeleportDuration(SimpleShipsPlugin.configuration.teleportDuration);
+			});
+		Constants.markShipComponent(pilotMount);
+		pilotMount.addPassenger(player);
+	}
+
+	private void dismountPilot() {
+		if( pilotMount != null ) {
+			pilotMount.eject();
+			pilotMount.remove();
+			pilotMount = null;
+		}
 	}
 
 	private boolean isBlockTouchingWater(Location loc) {
