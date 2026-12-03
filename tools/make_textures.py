@@ -116,8 +116,75 @@ def seat_cushion():
     img.save(os.path.join(OUT, "seat_cushion.png"))
 
 
+def helm_console_side():
+    """16x16 dark planks framed by brass bands and corner posts."""
+    img = Image.new("RGBA", (16, 16))
+    px = img.load()
+    for y in range(16):
+        for x in range(16):
+            if y in (0, 15) or x in (0, 15):
+                col = BRASS[2] if (x + y) % 5 else BRASS[3]
+                if y == 15 or x == 15:
+                    col = BRASS[1]
+            elif y in (1, 14) or x in (1, 14):
+                col = WOOD[0]
+            else:
+                col = WOOD[0] if y % 4 == 1 else wood_at(x + (y // 4) * 5, y, 1)
+            px[x, y] = col + (255,)
+    for x, y in ((3, 3), (12, 3), (3, 12), (12, 12)):
+        px[x, y] = BRASS[3] + (255,)
+    img.save(os.path.join(OUT, "helm_console_side.png"))
+
+
+def helm_console_top():
+    """16x16 planks with a brass compass rose."""
+    img = Image.new("RGBA", (16, 16))
+    px = img.load()
+    c = 7.5
+    for y in range(16):
+        for x in range(16):
+            dx, dy = x - c, y - c
+            r = math.hypot(dx, dy)
+            if x in (0, 15) or y in (0, 15):
+                col = BRASS[1]
+            elif 5.2 <= r <= 6.4:
+                col = BRASS[2]
+            elif r < 5.2 and (abs(dx) < 0.8 or abs(dy) < 0.8):
+                col = BRASS[3] if r < 4.6 else BRASS[2]
+            elif r < 1.6:
+                col = BRASS[1]
+            else:
+                col = WOOD[0] if y % 4 == 3 else wood_at(x + (y // 4) * 5, y, 2)
+            px[x, y] = col + (255,)
+    px[7, 2] = px[8, 2] = (196, 40, 36, 255)  # north marker
+    img.save(os.path.join(OUT, "helm_console_top.png"))
+
+
+def seat_base_side():
+    """16x16 wooden box side with the cushion and rope trim along the top."""
+    img = Image.new("RGBA", (16, 16))
+    px = img.load()
+    for y in range(16):
+        for x in range(16):
+            if y <= 2:
+                col = CUSHION[2] if y < 2 else CUSHION[0]
+            elif y == 3:
+                col = ROPE[(x) % 2]
+            elif x in (0, 15) or y == 15:
+                col = WOOD[0]
+            else:
+                col = WOOD[0] if y % 4 == 3 else wood_at(x + (y // 4) * 5, y, 2)
+            px[x, y] = col + (255,)
+    for x in (2, 13):
+        px[x, 6] = px[x, 12] = BRASS[1] + (255,)
+    img.save(os.path.join(OUT, "seat_base_side.png"))
+
+
 if __name__ == "__main__":
     helm_wheel()
     seat_wood()
     seat_cushion()
+    helm_console_side()
+    helm_console_top()
+    seat_base_side()
     print("textures written to", os.path.abspath(OUT))

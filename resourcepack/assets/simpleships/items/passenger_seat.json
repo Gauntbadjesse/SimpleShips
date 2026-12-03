@@ -1,6 +1,6 @@
 {
  "model": {
   "type": "minecraft:model",
-  "model": "simpleships:block/seat"
+  "model": "simpleships:item/passenger_seat"
  }
 }

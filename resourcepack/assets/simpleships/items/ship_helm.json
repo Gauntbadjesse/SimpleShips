@@ -1,6 +1,6 @@
 {
  "model": {
   "type": "minecraft:model",
-  "model": "simpleships:block/helm"
+  "model": "simpleships:item/ship_helm"
  }
 }

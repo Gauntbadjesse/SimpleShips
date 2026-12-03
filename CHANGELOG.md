@@ -1,5 +1,13 @@
 # Changelog
 
+## 26.2-1.8
+
+* Placed helm and seat are now fully textured blocks; F3 and block-info mods (Jade) show "Ship Helm" and "Passenger Seat"
+* The helm is a wheel console one block in front of the pilot's stool; the seat is a cushioned box with a backrest
+* Built on survival-unobtainable vanilla blocks (petrified oak slab, infested chiseled stone bricks) that the resource pack renames and redraws
+* Fixed seated players sitting too low
+* Helms/seats placed with 1.6-1.7 (note blocks) are no longer recognised; break and re-place them
+
 ## 26.2-1.7
 
 * Resource pack is now sent from a public GitHub link by default, so it downloads on hosted servers (fixes purple helm/seat textures)

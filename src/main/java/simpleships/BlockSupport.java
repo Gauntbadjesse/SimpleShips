@@ -179,8 +179,9 @@ public class BlockSupport {
 				}
 			}
 		}
-		// the helm and passenger seat blocks are note blocks; ships must carry them
-		allowedBlocks.add(Material.NOTE_BLOCK);
+		// the helm console and passenger seat blocks; ships must carry them
+		allowedBlocks.add(CustomBlocks.HELM_BLOCK);
+		allowedBlocks.add(CustomBlocks.SEAT_BLOCK);
 		LOG(10, "Loaded %d allowed blocks", allowedBlocks.size());
 	}
 

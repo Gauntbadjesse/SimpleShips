@@ -119,8 +119,8 @@ public class Ship {
 		helmAnchor.getPersistentDataContainer().set(Constants.ITEM_TYPE_KEY, PersistentDataType.STRING, Constants.SHIP_HELM_ITEM_TYPE);
 		helmAnchor.getPersistentDataContainer().set(Constants.SHIP_HELM_ID_KEY, PersistentDataType.STRING, getUniqueIdStr());
 
-		// new helms are a real block above the anchor, so the old display seat is hidden
-		helmSeat = new HelmSeat(helmLocation.clone(), getUniqueIdStr(), false);
+		// the pilot's stool; the real helm console block sits in front of it
+		helmSeat = new HelmSeat(helmLocation.clone(), getUniqueIdStr());
 
 	}
 
@@ -132,8 +132,7 @@ public class Ship {
 		this.helmAnchor = existingHelm;
 		helmSeat = HelmSeat.findForHelm(existingHelm.getLocation(), shipHelmId);
 		if( helmSeat == null ) {
-			helmSeat = new HelmSeat(existingHelm.getLocation(), shipHelmId,
-				!CustomBlocks.isCustom(existingHelm.getLocation().getBlock().getRelative(BlockFace.UP)));
+			helmSeat = new HelmSeat(existingHelm.getLocation(), shipHelmId);
 		}
 	}
 																		
@@ -142,14 +141,28 @@ public class Ship {
 		return uniqueId.toString();
 	}
 
-	/** The real helm block sits directly above the anchor's block. */
+	/**
+	 * The helm console block: one block up from the anchor (where the pilot
+	 * sits) and one block forward in the direction the ship faces.
+	 */
 	public Block getHelmBlock() {
 		if( helmAnchor == null || !helmAnchor.isValid() )
 			return null;
-		return helmAnchor.getLocation().getBlock().getRelative(BlockFace.UP);
+		return helmAnchor.getLocation().getBlock().getRelative(BlockFace.UP)
+			.getRelative(CustomBlocks.faceFromYaw(shipYaw));
 	}
 	
 	public void removeHelm() {
+		removeHelm(true);
+	}
+
+	/** @param clearBlock also remove the helm console block and its wheel */
+	public void removeHelm(boolean clearBlock) {
+		Block console = getHelmBlock();
+		if( clearBlock && console != null && CustomBlocks.kindOf(console) == CustomBlocks.Kind.HELM ) {
+			CustomBlocks.removeParts(console);
+			console.setType(Material.AIR, false);
+		}
 		if( helmSeat != null )
 			helmSeat.remove();
 		helmSeat = null;

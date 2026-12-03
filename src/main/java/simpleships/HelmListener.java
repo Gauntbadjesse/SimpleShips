@@ -109,19 +109,25 @@ public class HelmListener implements Listener {
 			LOG(1, player, "Helm can not be placed on a lower slab");
 			return;
 		}
-		Block helmBlock = block.getRelative(BlockFace.UP);
-		if( !helmBlock.isReplaceable() ) {
-			LOG(1, player, "The helm needs an empty space above the deck");
+
+		// the pilot sits on the deck block you clicked; the console goes in front of them
+		BlockFace facing = player.getFacing();
+		Block pilotSpot = block.getRelative(BlockFace.UP);
+		Block console = pilotSpot.getRelative(facing);
+		if( !pilotSpot.isReplaceable() || !console.isReplaceable() || !console.getRelative(BlockFace.UP).isReplaceable() ) {
+			LOG(1, player, "The helm needs room: an empty space above the deck for the pilot and two in front of it for the wheel");
+			return;
+		}
+		if( CustomBlockListener.blocked(console) ) {
+			LOG(1, player, "Something is in the way of the helm");
 			return;
 		}
 
-		BlockFace facing = player.getFacing();
 		Ship ship = new Ship(facing, block.getLocation());
 		shipById.put(ship.getUniqueIdStr(), ship);
 
-		// the helm itself is a real, mineable block that rides along with the ship
-		helmBlock.setBlockData(CustomBlocks.create(CustomBlocks.Kind.HELM, facing), false);
-		CustomBlockListener.playPlace(helmBlock);
+		CustomBlocks.place(console, CustomBlocks.Kind.HELM, facing);
+		CustomBlockListener.playPlace(console);
 
 		if(player.getGameMode() != GameMode.CREATIVE) {
 			itemStack.subtract(1);
@@ -145,7 +151,7 @@ public class HelmListener implements Listener {
 	static void removeShip(Ship ship) {
 		if( ship == null )
 			return;
-		ship.removeHelm();
+		ship.removeHelm(false); // the block itself is being broken by the caller
 		shipById.remove(ship.getUniqueIdStr());
 	}
 

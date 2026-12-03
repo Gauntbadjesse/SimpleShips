@@ -1,0 +1,9 @@
+{
+ "parent": "minecraft:block/cube_bottom_top",
+ "textures": {
+  "top": "simpleships:item/helm_console_top",
+  "bottom": "simpleships:item/seat_wood",
+  "side": "simpleships:item/helm_console_side",
+  "particle": "simpleships:item/helm_console_side"
+ }
+}

@@ -8,59 +8,74 @@ package simpleships;
  */
 
 import org.bukkit.Bukkit;
-import org.bukkit.Instrument;
+import org.bukkit.Location;
 import org.bukkit.Material;
-import org.bukkit.Note;
+import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.BlockData;
-import org.bukkit.block.data.type.NoteBlock;
+import org.bukkit.block.data.type.Slab;
+import org.bukkit.entity.Display;
+import org.bukkit.entity.ItemDisplay;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.util.BoundingBox;
 
 /**
- * The helm and passenger seat are real blocks: note blocks in a state
- * vanilla never produces on its own (instrument=custom_head, powered=true,
- * note 0-7).  The resource pack draws those states as the helm wheel and
- * the seat, so they mine like wood, show cracks, and ride along with the
- * ship like any other block.
+ * The helm console and passenger seat are real blocks.  A plugin can't
+ * add new block types to the client, so they are built on vanilla blocks
+ * that can't be obtained in survival, which the resource pack redraws
+ * and renames (so F3 / Jade show "Ship Helm" and "Passenger Seat"):
  *
- *   note 0-3 = helm facing N/E/S/W
- *   note 4-7 = seat facing N/E/S/W
+ *   HELM: petrified_oak_slab (type=double) - breaks like wood
+ *   SEAT: infested_chiseled_stone_bricks   - breaks quickly by hand
+ *
+ * Those blocks have no facing, so the parts that point somewhere (the
+ * wheel, the backrest) are item display entities sitting on top of the
+ * block.  The ship carries and turns them like any other display entity.
  *
  * Keep in sync with tools/make_pack_json.py.
  */
 public final class CustomBlocks {
 	public enum Kind { HELM, SEAT }
 
-	private static final BlockFace[] FACES = { BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST };
+	public static final Material HELM_BLOCK = Material.PETRIFIED_OAK_SLAB;
+	public static final Material SEAT_BLOCK = Material.INFESTED_CHISELED_STONE_BRICKS;
+
+	/** PDC tag on the display entity drawn on top of a helm/seat block. */
+	static final NamespacedKey PART_KEY = new NamespacedKey(Constants.NAME_SPACE, "block_part");
 
 	private CustomBlocks() {}
 
-	public static BlockData create(Kind kind, BlockFace facing) {
-		NoteBlock data = (NoteBlock) Bukkit.createBlockData(Material.NOTE_BLOCK);
-		data.setInstrument(Instrument.CUSTOM_HEAD);
-		data.setPowered(true);
-		data.setNote(new Note(base(kind) + faceIndex(facing)));
-		return data;
+	public static BlockData create(Kind kind) {
+		if( kind == Kind.HELM ) {
+			Slab slab = (Slab) Bukkit.createBlockData(HELM_BLOCK);
+			slab.setType(Slab.Type.DOUBLE);
+			return slab;
+		}
+		return Bukkit.createBlockData(SEAT_BLOCK);
 	}
 
 	/** @return the kind of custom block, or null for anything else */
 	public static Kind kindOf(BlockData data) {
-		if( !(data instanceof NoteBlock nb))
+		if( data == null )
 			return null;
-		if( nb.getInstrument() != Instrument.CUSTOM_HEAD || !nb.isPowered())
-			return null;
-		int id = nb.getNote().getId();
-		if( id >= 0 && id < 4 )
+		Material mat = data.getMaterial();
+		if( mat == HELM_BLOCK )
 			return Kind.HELM;
-		if( id >= 4 && id < 8 )
+		if( mat == SEAT_BLOCK )
 			return Kind.SEAT;
 		return null;
 	}
 
 	public static Kind kindOf(Block block) {
-		if( block.getType() != Material.NOTE_BLOCK )
-			return null;
-		return kindOf(block.getBlockData());
+		Material mat = block.getType();
+		if( mat == HELM_BLOCK )
+			return Kind.HELM;
+		if( mat == SEAT_BLOCK )
+			return Kind.SEAT;
+		return null;
 	}
 
 	public static boolean isCustom(BlockData data) {
@@ -71,28 +86,76 @@ public final class CustomBlocks {
 		return kindOf(block) != null;
 	}
 
-	public static BlockFace facingOf(BlockData data) {
-		NoteBlock nb = (NoteBlock) data;
-		return FACES[nb.getNote().getId() % 4];
-	}
-
-	/** Returns a copy rotated the same way the ship turned. */
+	/** Nothing in the block itself faces anywhere; the display part turns with the ship. */
 	public static BlockData rotate(BlockData data, float fromYaw, float toYaw) {
-		Kind kind = kindOf(data);
-		if( kind == null )
-			return data;
-		BlockFace face = UtilFuncs.getRotatedFace(facingOf(data), fromYaw, toYaw);
-		return create(kind, face);
+		return data;
 	}
 
-	private static int base(Kind kind) {
-		return kind == Kind.HELM ? 0 : 4;
+	/** Place the block and the part drawn on top of it. */
+	public static void place(Block block, Kind kind, BlockFace facing) {
+		block.setBlockData(create(kind), false);
+		spawnPart(block, kind, facing);
 	}
 
-	private static int faceIndex(BlockFace face) {
-		for(int i = 0; i < FACES.length; i++)
-			if( FACES[i] == face )
-				return i;
-		return 0;
+	/**
+	 * The part entity sits at the top-centre of the block (so it is lit by
+	 * the air above, not darkened inside the block) and its yaw is the
+	 * facing.  Its item model is drawn with model y=8 at the block's top.
+	 */
+	public static ItemDisplay spawnPart(Block block, Kind kind, BlockFace facing) {
+		Location loc = block.getLocation().add(0.5, 1.0, 0.5);
+		loc.setYaw(UtilFuncs.getDegreesFromFace(facing));
+		loc.setPitch(0);
+		String model = kind == Kind.HELM ? "helm_wheel_part" : "seat_back_part";
+
+		ItemStack item = ItemStack.of(Material.PAPER);
+		ItemMeta meta = item.getItemMeta();
+		meta.setItemModel(new NamespacedKey(Constants.NAME_SPACE, model));
+		item.setItemMeta(meta);
+
+		return block.getWorld().spawn(loc, ItemDisplay.class, d -> {
+				d.setItemStack(item);
+				d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
+				d.setBillboard(Display.Billboard.FIXED);
+				d.setPersistent(true);
+				d.setGravity(false);
+				d.setViewRange(1.0f);
+				d.getPersistentDataContainer().set(PART_KEY, PersistentDataType.STRING, kind.name());
+			});
+	}
+
+	/** The display part on top of this block, if any. */
+	public static ItemDisplay findPart(Block block) {
+		BoundingBox box = new BoundingBox(block.getX(), block.getY() + 0.5, block.getZ(),
+																			block.getX() + 1, block.getY() + 1.5, block.getZ() + 1);
+		for(var e : block.getWorld().getNearbyEntities(box, e -> e instanceof ItemDisplay && e.getPersistentDataContainer().has(PART_KEY)))
+			return (ItemDisplay) e;
+		return null;
+	}
+
+	public static void removeParts(Block block) {
+		BoundingBox box = new BoundingBox(block.getX(), block.getY() + 0.5, block.getZ(),
+																			block.getX() + 1, block.getY() + 1.5, block.getZ() + 1);
+		for(var e : block.getWorld().getNearbyEntities(box, e -> e instanceof ItemDisplay && e.getPersistentDataContainer().has(PART_KEY)))
+			e.remove();
+	}
+
+	/** Facing of a placed block, read from its part (north if the part is missing). */
+	public static BlockFace facingOf(Block block) {
+		ItemDisplay part = findPart(block);
+		if( part == null )
+			return BlockFace.NORTH;
+		return faceFromYaw(part.getLocation().getYaw());
+	}
+
+	/** Inverse of UtilFuncs.getDegreesFromFace for the four cardinals. */
+	public static BlockFace faceFromYaw(float yaw) {
+		float target = UtilFuncs.wrapDegrees(UtilFuncs.getCardinalYaw(yaw));
+		for(BlockFace f : new BlockFace[]{ BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST }) {
+			float d = Math.abs(UtilFuncs.wrapDegrees(UtilFuncs.getDegreesFromFace(f)) - target);
+			if( d < 1f || Math.abs(d - 360f) < 1f )
+				return f;
+		}
+		return BlockFace.NORTH;
 	}
 }

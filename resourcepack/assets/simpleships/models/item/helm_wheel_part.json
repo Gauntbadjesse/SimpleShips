@@ -1,0 +1,105 @@
+{
+ "textures": {
+  "particle": "simpleships:item/seat_wood",
+  "wood": "simpleships:item/seat_wood",
+  "wheel": "simpleships:item/helm_wheel"
+ },
+ "elements": [
+  {
+   "from": [
+    7,
+    8,
+    9
+   ],
+   "to": [
+    9,
+    21,
+    13
+   ],
+   "faces": {
+    "north": {
+     "texture": "#wood"
+    },
+    "south": {
+     "texture": "#wood"
+    },
+    "east": {
+     "texture": "#wood"
+    },
+    "west": {
+     "texture": "#wood"
+    },
+    "up": {
+     "texture": "#wood"
+    },
+    "down": {
+     "texture": "#wood"
+    }
+   }
+  },
+  {
+   "from": [
+    7,
+    19,
+    13
+   ],
+   "to": [
+    9,
+    21,
+    14.5
+   ],
+   "faces": {
+    "north": {
+     "texture": "#wood"
+    },
+    "south": {
+     "texture": "#wood"
+    },
+    "east": {
+     "texture": "#wood"
+    },
+    "west": {
+     "texture": "#wood"
+    },
+    "up": {
+     "texture": "#wood"
+    },
+    "down": {
+     "texture": "#wood"
+    }
+   }
+  },
+  {
+   "from": [
+    -4,
+    8,
+    13.25
+   ],
+   "to": [
+    20,
+    32,
+    13.75
+   ],
+   "faces": {
+    "north": {
+     "uv": [
+      0,
+      0,
+      16,
+      16
+     ],
+     "texture": "#wheel"
+    },
+    "south": {
+     "uv": [
+      16,
+      0,
+      0,
+      16
+     ],
+     "texture": "#wheel"
+    }
+   }
+  }
+ ]
+}

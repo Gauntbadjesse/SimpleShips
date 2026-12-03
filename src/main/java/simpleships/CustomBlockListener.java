@@ -16,10 +16,8 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Sound;
-import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
-import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
@@ -30,11 +28,9 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
-import org.bukkit.event.block.BlockPhysicsEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
-import org.bukkit.event.block.BlockPlaceEvent;
-import org.bukkit.event.block.NotePlayEvent;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityDismountEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -44,17 +40,15 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.util.BoundingBox;
 
-import static simpleships.SimpleShipsPlugin.LOG;
-
 /**
- * Handles the real-block helm and passenger seat: sitting / taking
- * the helm on right click, normal mining with drops, and keeping the
- * note block state from being changed by redstone or neighbours.
+ * Handles the real-block helm console and passenger seat: taking the
+ * helm / sitting on right click, normal mining with the right drops, and
+ * cleaning up the display part drawn on top.
  */
 public class CustomBlockListener implements Listener {
 	static final NamespacedKey SEAT_STAND_KEY = new NamespacedKey(Constants.NAME_SPACE, "seat_stand");
-	/** Where the rider's stand sits inside the seat block (tuned like the original stair seat). */
-	static final double SEAT_STAND_HEIGHT = 0.725;
+	/** Rider stand height above the seat block's bottom (seat top + 0.1, as the original stair seat). */
+	static final double SEAT_STAND_HEIGHT = 1.1;
 
 	private final Plugin plugin;
 
@@ -72,21 +66,27 @@ public class CustomBlockListener implements Listener {
 		if( clicked == null )
 			return;
 		if( CustomBlocks.isCustom(clicked) && !player.isSneaking() )
-			return; // right clicking a seat/helm sits on it instead
+			return; // right clicking a seat/helm uses it instead
 
 		event.setCancelled(true);
 		Block target = clicked.isReplaceable() ? clicked : clicked.getRelative(event.getBlockFace());
-		if( !target.isReplaceable() )
+		if( !target.isReplaceable() || !target.getRelative(BlockFace.UP).isReplaceable() ) {
+			player.sendMessage("The seat needs an empty space (and room above it for the backrest)");
 			return;
-		if( !target.getWorld().getNearbyEntities(BoundingBox.of(target), e -> e instanceof LivingEntity).isEmpty() ) {
+		}
+		if( blocked(target) ) {
 			player.sendMessage("Something is in the way of the seat");
 			return;
 		}
 
-		target.setBlockData(CustomBlocks.create(CustomBlocks.Kind.SEAT, player.getFacing()), false);
+		CustomBlocks.place(target, CustomBlocks.Kind.SEAT, player.getFacing());
 		playPlace(target);
 		if( player.getGameMode() != GameMode.CREATIVE )
 			itemStack.subtract(1);
+	}
+
+	static boolean blocked(Block block) {
+		return !block.getWorld().getNearbyEntities(BoundingBox.of(block), e -> e instanceof LivingEntity).isEmpty();
 	}
 
 	static void playPlace(Block block) {
@@ -143,8 +143,8 @@ public class CustomBlockListener implements Listener {
 		if( player.isInsideVehicle() )
 			player.leaveVehicle();
 
-		BlockFace facing = CustomBlocks.facingOf(block.getBlockData());
-		Location loc = block.getLocation().add(0.5, SEAT_STAND_HEIGHT - 0.5, 0.5);
+		BlockFace facing = CustomBlocks.facingOf(block);
+		Location loc = block.getLocation().add(0.5, SEAT_STAND_HEIGHT, 0.5);
 		loc.setYaw(UtilFuncs.getDegreesFromFace(facing.getOppositeFace()));
 		ArmorStand stand = block.getWorld().spawn(loc, ArmorStand.class, as -> {
 				as.setSmall(true);
@@ -160,7 +160,8 @@ public class CustomBlockListener implements Listener {
 	}
 
 	static List<ArmorStand> seatStands(Block block) {
-		BoundingBox box = BoundingBox.of(block).expand(0.1, 0.6, 0.1);
+		BoundingBox box = new BoundingBox(block.getX(), block.getY() + 0.5, block.getZ(),
+																			block.getX() + 1, block.getY() + 1.8, block.getZ() + 1);
 		Collection<Entity> found = block.getWorld().getNearbyEntities(box,
 			e -> e instanceof ArmorStand && e.getPersistentDataContainer().has(SEAT_STAND_KEY));
 		return found.stream().map(e -> (ArmorStand) e).toList();
@@ -172,19 +173,9 @@ public class CustomBlockListener implements Listener {
 			return;
 		if( !stand.getPersistentDataContainer().has(SEAT_STAND_KEY) )
 			return;
-		Entity rider = event.getEntity();
 		Bukkit.getScheduler().runTask(plugin, () -> {
 				if( stand.isValid() && stand.getPassengers().isEmpty() )
 					stand.remove();
-				// pop the rider up onto the seat instead of inside it
-				if( rider.isValid() && !rider.isInsideVehicle() ) {
-					Block seat = stand.getLocation().getBlock();
-					if( CustomBlocks.isCustom(seat) && rider.getLocation().getBlock().equals(seat) ) {
-						Location up = rider.getLocation().clone();
-						up.setY(seat.getY() + 1.0);
-						rider.teleport(up);
-					}
-				}
 			});
 	}
 
@@ -196,10 +187,8 @@ public class CustomBlockListener implements Listener {
 	public void onBreak(BlockBreakEvent event) {
 		Block block = event.getBlock();
 		CustomBlocks.Kind kind = CustomBlocks.kindOf(block);
-		if( kind == null ) {
-			guardNeighbours(block);
+		if( kind == null )
 			return;
-		}
 		Player player = event.getPlayer();
 		if( kind == CustomBlocks.Kind.HELM ) {
 			Ship ship = HelmListener.findShipByHelmBlock(block);
@@ -213,10 +202,12 @@ public class CustomBlockListener implements Listener {
 			ejectSeat(block);
 		}
 
+		// no vanilla drops (and for the infested block, no silverfish)
 		event.setDropItems(false);
+		event.setExpToDrop(0);
+		CustomBlocks.removeParts(block);
 		if( player.getGameMode() != GameMode.CREATIVE )
 			dropItem(block, kind);
-		guardNeighbours(block);
 	}
 
 	private static void ejectSeat(Block block) {
@@ -260,31 +251,17 @@ public class CustomBlockListener implements Listener {
 			} else {
 				ejectSeat(block);
 			}
+			CustomBlocks.removeParts(block);
 			block.setType(Material.AIR, false);
 			dropItem(block, kind);
 		}
 	}
 
-	// ------------------------------------------------------------------
-	// Keeping the note block state intact
-	// ------------------------------------------------------------------
-
+	/** Silverfish burrowing in/out would turn the seat into stone bricks. */
 	@EventHandler(ignoreCancelled = true)
-	public void onPhysics(BlockPhysicsEvent event) {
-		Block block = event.getBlock();
-		if( block.getType() == Material.NOTE_BLOCK && CustomBlocks.isCustom(block) )
-			event.setCancelled(true);
-	}
-
-	@EventHandler(ignoreCancelled = true)
-	public void onNote(NotePlayEvent event) {
+	public void onEntityChangeBlock(EntityChangeBlockEvent event) {
 		if( CustomBlocks.isCustom(event.getBlock()) )
 			event.setCancelled(true);
-	}
-
-	@EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-	public void onPlace(BlockPlaceEvent event) {
-		guardNeighbours(event.getBlockPlaced());
 	}
 
 	@EventHandler(ignoreCancelled = true)
@@ -303,26 +280,5 @@ public class CustomBlockListener implements Listener {
 				event.setCancelled(true);
 				return;
 			}
-	}
-
-	/**
-	 * Note blocks recalculate their instrument when the block above or
-	 * below changes.  Remember our state and put it back next tick.
-	 */
-	private void guardNeighbours(Block changed) {
-		for(BlockFace face : new BlockFace[]{ BlockFace.UP, BlockFace.DOWN }) {
-			Block neighbour = changed.getRelative(face);
-			if( !CustomBlocks.isCustom(neighbour) )
-				continue;
-			BlockData keep = neighbour.getBlockData().clone();
-			Bukkit.getScheduler().runTask(plugin, () -> {
-					if( neighbour.getType() == Material.NOTE_BLOCK && !neighbour.getBlockData().equals(keep) )
-						neighbour.setBlockData(keep, false);
-				});
-		}
-	}
-
-	static void debug(String msg) {
-		LOG(0, msg);
 	}
 }
