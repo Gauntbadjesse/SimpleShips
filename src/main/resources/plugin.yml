@@ -1,7 +1,7 @@
 main: ${PACKAGE}.${NAME}
 name: ${NAME}
 version: "${VERSION}"
-api-version: "26.2"
+api-version: "26.3"
 author: mictali
 description: A Simple Ships plugin
 commands:
@@ -52,3 +52,9 @@ permissions:
 
 
     
+  simpleships.bypass-rules:
+    description: Skip the ship-building rules (hull, water, shape, mast, sails)
+    default: false
+  simpleships.ships.unlimited:
+    description: No limit on how many ships this player can own
+    default: false

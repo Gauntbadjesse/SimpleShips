@@ -1,5 +1,14 @@
 # Changelog
 
+## 26.3-2.0
+
+* Updated for Minecraft / Paper 26.3
+* Ship rules: a ship must be mostly wooden hull, sit down in the water (bottom in water, part below the waterline), have a raised edge around the deck, be longer than it is wide, and have a mast and sails. Every failed rule is told to the pilot. All tunable under `ship-rules`; `simpleships.bypass-rules` skips them
+* Speed now depends on sail compared to ship size
+* Per-player ship limit (`max-ships-per-player`, permission `simpleships.ships.<n>` / `simpleships.ships.unlimited`)
+* Size tiers by permission (`size-tiers`, permission `simpleships.size.<tier>`)
+* Helm recipe now needs a compass, iron, a fence, planks and logs
+
 ## 26.2-1.9
 
 * Fixed purple (missing) textures on the placed helm console and seat blocks

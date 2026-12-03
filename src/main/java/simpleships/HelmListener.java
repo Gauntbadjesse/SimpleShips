@@ -123,8 +123,17 @@ public class HelmListener implements Listener {
 			return;
 		}
 
+		int maxShips = ShipRegistry.maxShips(player);
+		int owned = ShipRegistry.count(player.getUniqueId());
+		if( maxShips != -1 && owned >= maxShips ) {
+			LOG(1, player, "You already own %d ship%s (the limit is %d). Break one of your helms first.", owned, owned == 1 ? "" : "s", maxShips);
+			return;
+		}
+
 		Ship ship = new Ship(facing, block.getLocation());
 		shipById.put(ship.getUniqueIdStr(), ship);
+		ship.setOwner(player.getUniqueId());
+		ShipRegistry.add(player.getUniqueId(), ship.getUniqueIdStr());
 
 		CustomBlocks.place(console, CustomBlocks.Kind.HELM, facing);
 		CustomBlockListener.playPlace(console);

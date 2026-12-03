@@ -102,6 +102,8 @@ public class Ship {
 
 	boolean touchingWater;
 	boolean canAssemble;
+	/** 0..1, how much of full speed this ship's sails give it (see ShipRules) */
+	float speedFactor = 1f;
 
 	BoundingBox shipBounds;
 
@@ -141,6 +143,10 @@ public class Ship {
 		return uniqueId.toString();
 	}
 
+	public void setOwner(UUID owner) {
+		helmAnchor.getPersistentDataContainer().set(ShipRegistry.OWNER_KEY, PersistentDataType.STRING, owner.toString());
+	}
+
 	/**
 	 * The helm console block: one block up from the anchor (where the pilot
 	 * sits) and one block forward in the direction the ship faces.
@@ -158,6 +164,7 @@ public class Ship {
 
 	/** @param clearBlock also remove the helm console block and its wheel */
 	public void removeHelm(boolean clearBlock) {
+		ShipRegistry.remove(getUniqueIdStr());
 		Block console = getHelmBlock();
 		if( clearBlock && console != null && CustomBlocks.kindOf(console) == CustomBlocks.Kind.HELM ) {
 			CustomBlocks.removeParts(console);
@@ -274,9 +281,9 @@ public class Ship {
 			//this applies speed, adjust as appropriate.  This value provides smooth
 			//movement appears a little faster than a traditional boat.
 			if( movingForward || autoMove )
-				forward.mul(SimpleShipsPlugin.configuration.shipSpeed);
+				forward.mul(SimpleShipsPlugin.configuration.shipSpeed * speedFactor);
 			else if (movingBackward )
-				forward.mul(-SimpleShipsPlugin.configuration.shipReverseSpeed);
+				forward.mul(-SimpleShipsPlugin.configuration.shipReverseSpeed * speedFactor);
 
 			//Minecraft space means I needed to negate the X parameter to get it
 			//right.
@@ -380,7 +387,8 @@ public class Ship {
 		}
 
 
-		Configuration cfg = SimpleShipsPlugin.configuration;
+		// size limits: the pilot's biggest size tier permission, else ship-size
+		Configuration cfg = ShipRules.sizeLimitsFor(pilot);
 		if( cfg.maxBlocks != -1 && shipBlocks.size() > cfg.maxBlocks) {
 			LOG(1,pilot,"Number of blocks %d exceeds max blocks allowed %d", shipBlocks.size(), cfg.maxBlocks);
 			canAssemble = false;
@@ -404,6 +412,21 @@ public class Ship {
 		if(!touchingWater ) {
 			LOG(1,pilot,"Ships must have a connection to water");
 			canAssemble = false;
+		}
+
+		// is this actually a ship? (hull, water, shape, mast, sails)
+		String assembledSummary = shipBlocks.size() + " blocks";
+		if( canAssemble ) {
+			ShipRules.Result rules = ShipRules.check(startLoc.getWorld(), blocksInShip, pilot);
+			if( !rules.ok() ) {
+				pilot.sendMessage("\u00a7cThis can't sail yet:");
+				for(String problem : rules.problems())
+					pilot.sendMessage("\u00a7e - " + problem);
+				canAssemble = false;
+			} else {
+				speedFactor = rules.speedFactor();
+				assembledSummary = rules.summary();
+			}
 		}
 		
 		if(!canAssemble ) {
@@ -456,7 +479,7 @@ public class Ship {
 			remove.getBlock().setType(mat, false);
 		}
 
-		pilot.sendMessage("Ship assembled with " + shipBlocks.size() + " blocks");
+		pilot.sendMessage("\u00a7aShip assembled: " + assembledSummary);
 		LOG(0, pilot, "Ship assembled with %d blocks bounds (%f,%f,%f) => (%f,%f,%f)   (%f,%f,%f)",
 													shipBlocks.size(),
 													shipBounds.getMinX(), shipBounds.getMinY(), shipBounds.getMinZ(),

@@ -170,13 +170,14 @@ public class SimpleShipsPlugin extends JavaPlugin {
 			logger.severe("Failed to create the helm recipe");
 		} else {
 			ShapedRecipe helmRecipe = new ShapedRecipe(Constants.SHIP_HELM_RECIPE_KEY, helmStack);
-			helmRecipe.shape(".S.",
-											 ".F.",
-											 ".I."
-											 );
-			helmRecipe.setIngredient('S', new RecipeChoice.MaterialChoice(Tag.WOODEN_TRAPDOORS));
-			helmRecipe.setIngredient('F', new RecipeChoice.MaterialChoice(Tag.WOODEN_FENCES));
+			helmRecipe.shape("PCP",
+											 "IFI",
+											 "LLL");
+			helmRecipe.setIngredient('P', new RecipeChoice.MaterialChoice(Tag.PLANKS));
+			helmRecipe.setIngredient('C', Material.COMPASS);
 			helmRecipe.setIngredient('I', Material.IRON_INGOT);
+			helmRecipe.setIngredient('F', new RecipeChoice.MaterialChoice(Tag.WOODEN_FENCES));
+			helmRecipe.setIngredient('L', new RecipeChoice.MaterialChoice(Tag.LOGS));
 			Bukkit.addRecipe(helmRecipe);
 		}
 
@@ -279,6 +280,8 @@ public class SimpleShipsPlugin extends JavaPlugin {
 			}
 			BlockSupport.initAllowedBlocksFromConfig(cfg);
 		}	
+		ShipRules.load(getConfig());
+		ShipRegistry.load(this);
 		configuration.showInfo(logger);
 	}
 

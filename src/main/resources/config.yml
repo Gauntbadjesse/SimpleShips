@@ -21,6 +21,47 @@ resource-pack:
   public-host: ""      # address players use to reach this server, e.g. play.example.com
   required:    false   # kick players who decline the pack
 
+# What counts as a real ship.  Players with simpleships.bypass-rules skip these.
+# Every failed rule is listed to the pilot when they take the helm.
+ship-rules:
+  enabled: true
+  # blocks that count as wooden hull
+  hull-blocks: ["#PLANKS", "#LOGS", "#WOODEN_STAIRS", "#WOODEN_SLABS", "#WOODEN_FENCES", "#FENCE_GATES", "#WOODEN_TRAPDOORS", "#BAMBOO_BLOCKS"]
+  min-hull-percent:            60   # share of all ship blocks that must be hull
+  min-bottom-hull-percent:     80   # share of the bottom layer that must be hull
+  min-bottom-in-water-percent: 60   # share of the bottom layer that must have water under it
+  min-submerged-percent:       10   # share of the ship that must be below the waterline
+  min-rim-percent:             70   # share of the outer edge that must rise above the deck (railings, gunwale)
+  min-length-to-width:         1.3  # 0 to allow square ships
+  # masts: upright columns of these blocks
+  mast-blocks: ["#LOGS", "#WOODEN_FENCES"]
+  min-mast-height: 4
+  min-masts:       1
+  # sails, and how they set speed
+  sail-blocks: ["#WOOL", "#WOOL_CARPETS", "#BANNERS"]
+  min-sail-blocks:   6
+  blocks-per-sail:   12   # each sail block moves this many ship blocks at full speed
+  min-speed-percent: 20   # below this the ship is too heavy for its sails and won't sail
+  require-bell:      false
+
+# How many ships (helms) each player may own. -1 = unlimited.
+# Override per player/group with permission simpleships.ships.<number> or simpleships.ships.unlimited
+max-ships-per-player: 3
+
+# Bigger size limits for players with permission simpleships.size.<tier>.
+# The largest tier a pilot has wins; without one, ship-size below applies. -1 = no limit.
+size-tiers:
+  large:
+    max-ship-blocks:  3000
+    max-ship-x-width: 30
+    max-ship-z-width: 30
+    max-ship-height:  40
+  huge:
+    max-ship-blocks:  -1
+    max-ship-x-width: -1
+    max-ship-z-width: -1
+    max-ship-height:  -1
+
 #this defines the max ship parameters
 #A value of -1 indicates no limit
 ship-size:
