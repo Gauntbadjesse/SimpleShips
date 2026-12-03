@@ -1,5 +1,12 @@
 # Changelog
 
+## 26.3-2.3
+
+* Throttle: tap W to go up a gear (Astern, Stop, Slow, Half, Full ahead), tap S to go down; Space is all stop
+* Smoother sailing: the ship speeds up, slows down and turns gradually instead of jumping
+* Light blocks on the ship only move when they cross into a new block (less lighting stutter)
+* Boss bar removed; the action bar just shows the gear and speed
+
 ## 26.3-2.2
 
 * New admin command `/spawnship` (op only, `simpleships.spawnship.use`): builds a ready-to-sail 13 x 5 ship with mast, sail, helm and two seats on the water in front of you

@@ -59,6 +59,15 @@ public class MovingBlock {
 		location.getBlock().setBlockData(data);
 	}
 
+	Block block() {
+		return location.getBlock();
+	}
+
+	void removeAt(Block block) {
+		if( block.getType() == this.blockType )
+			block.setType(Material.AIR);
+	}
+
 	void remove() {
 		Block block = location.getBlock();
 		if(block.getType() == this.blockType ) 

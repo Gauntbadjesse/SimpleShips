@@ -286,7 +286,7 @@ public class HelmListener implements Listener {
 				ship.align();
 			}
 			if(input.isJump() ) {
-				ship.autoMove();
+				ship.autoMove(); // all stop
 			}
 		}
 	}

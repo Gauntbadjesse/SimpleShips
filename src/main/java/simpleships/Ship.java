@@ -14,7 +14,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Axis;
@@ -97,9 +96,6 @@ public class Ship {
 	List<DisplayEntityHandle> otherDisplayEntities = new ArrayList<>();
 	List<RespawnHandle> respawns = new ArrayList<>();
 
-	boolean movingForward;
-	boolean movingBackward;
-	boolean autoMove;
 	boolean turningLeft;
 	boolean turningRight;
 
@@ -240,31 +236,46 @@ public class Ship {
 		return pilot != null;
 	}
 
+	// ------------------------------------------------------------------
+	// Throttle: tap W to go up a gear, tap S to go down a gear.
+	// ------------------------------------------------------------------
+	static final String[] GEAR_NAMES = { "Astern", "Stop", "Slow ahead", "Half ahead", "Full ahead" };
+	static final float[] GEAR_POWER = { -1f, 0f, 1f / 3f, 2f / 3f, 1f };
+	static final int GEAR_STOP = 1;
+	int gear = GEAR_STOP;
+	private boolean forwardHeld;
+	private boolean backwardHeld;
+	/** current speed in blocks per update; eases toward the throttle setting */
+	float currentSpeed;
+	/** current turn rate in degrees per update; eases toward the rudder */
+	float turnRate;
+
 	public void moveForward(boolean flag) {
-		if( isPiloted() ) {
-			movingForward = flag;
-			if( flag ) {
-				movingBackward = false;
-				autoMove = false;
-			}
+		if( isPiloted() && flag && !forwardHeld && gear < GEAR_NAMES.length - 1 ) {
+			gear++;
+			showSpeed();
 		}
+		forwardHeld = flag;
 	}
 	public void moveBackward(boolean flag) {
-		if( isPiloted() && movingBackward != flag) {
-			movingBackward = flag;
-			autoMove = false;
+		if( isPiloted() && flag && !backwardHeld && gear > 0 ) {
+			gear--;
+			showSpeed();
 		}
+		backwardHeld = flag;
 	}
-	
+
+	/** Space: all stop. */
 	public void autoMove() {
-		if( isPiloted() ) {
-			autoMove = !autoMove;
+		if( isPiloted() && gear != GEAR_STOP ) {
+			gear = GEAR_STOP;
+			showSpeed();
 		}
 	}
 	public void stopMoving() {
-		movingForward = false;
-		movingBackward = false;
-		autoMove = false;
+		gear = GEAR_STOP;
+		currentSpeed = 0f;
+		turnRate = 0f;
 	}
 	public void turnLeft(boolean flag) {
 		if( isPiloted() )
@@ -284,154 +295,94 @@ public class Ship {
 	}
 
 	public void doUpdate() {
-		tickHud();
-		boolean moved = false;
-		boolean turned = false;
-		Vector3f forward = new Vector3f(0,0,0);
+		Configuration cfg = SimpleShipsPlugin.configuration;
+		float power = GEAR_POWER[gear];
+		float target = power >= 0 ? power * cfg.shipSpeed * speedFactor
+											 : power * cfg.shipReverseSpeed * speedFactor;
+		// ease toward the throttle: about 2 seconds from stop to full
+		float accel = Math.max(0.002f, cfg.shipSpeed / 40f) * cfg.updateTicks;
+		if( currentSpeed < target )
+			currentSpeed = Math.min(target, currentSpeed + accel);
+		else if( currentSpeed > target )
+			currentSpeed = Math.max(target, currentSpeed - accel * 1.5f);
 
+		// rudder: ramps up to 2.5 degrees per tick, eases back when released
+		float maxTurn = 2.5f * cfg.updateTicks;
+		float turnTarget = (turningRight ? maxTurn : 0f) - (turningLeft ? maxTurn : 0f);
+		float turnStep = 0.25f * cfg.updateTicks;
+		if( turnRate < turnTarget )
+			turnRate = Math.min(turnTarget, turnRate + turnStep);
+		else if( turnRate > turnTarget )
+			turnRate = Math.max(turnTarget, turnRate - turnStep);
+
+		boolean moving = Math.abs(currentSpeed) > 0.0001f;
+		boolean turning = Math.abs(turnRate) > 0.0001f;
+		if( !moving && !turning ) {
+			tickHud();
+			return;
+		}
+
+		float nextYaw = turning ? UtilFuncs.wrapDegrees(this.shipYaw + turnRate) : this.shipYaw;
 		Location nextLocation = helmAnchor.getLocation().clone();
-		float nextYaw = this.shipYaw;
-		if( movingForward || movingBackward || autoMove ) {
-			//only rotating around Y as that is all that is needed for ships that
-			//operate on the water, later when flying we'll have to do addtional
-			//rotations around X
-			Quaternionf orient = new Quaternionf().rotateY((float)Math.toRadians(nextYaw));
-
-			forward.z = 1;
-			orient.transform(forward);
-
-			//this applies speed, adjust as appropriate.  This value provides smooth
-			//movement appears a little faster than a traditional boat.
-			if( movingForward || autoMove )
-				forward.mul(SimpleShipsPlugin.configuration.shipSpeed * speedFactor);
-			else if (movingBackward )
-				forward.mul(-SimpleShipsPlugin.configuration.shipReverseSpeed * speedFactor);
-
-			//Minecraft space means I needed to negate the X parameter to get it
-			//right.
-			nextLocation.add(-forward.x, forward.y, forward.z);  
-			nextLocation.setYaw(this.shipYaw);
-			moved = true;
+		if( moving ) {
+			Vector3f forward = new Vector3f(0, 0, 1);
+			new Quaternionf().rotateY((float)Math.toRadians(nextYaw)).transform(forward);
+			forward.mul(currentSpeed);
+			//Minecraft space means the X parameter is negated
+			nextLocation.add(-forward.x, forward.y, forward.z);
 		}
-		
-		if( turningRight ) {
-			nextYaw = UtilFuncs.wrapDegrees(nextYaw + 5);
-			nextLocation.setYaw(nextYaw);
-			moved = true;
-			turned = true;
-		}
+		nextLocation.setYaw(nextYaw);
 
-		if( turningLeft) {
-			nextYaw = UtilFuncs.wrapDegrees (nextYaw - 5);
-			nextLocation.setYaw(nextYaw);
-			moved = true;
-			turned = true;
+		if( currentSpeed >= 0 && wouldShipCollide(nextLocation) ) {
+			boolean wasMoving = gear != GEAR_STOP || moving;
+			stopMoving();
+			if( wasMoving && pilot != null )
+				pilot.sendActionBar(Component.text("Blocked ahead - all stop", NamedTextColor.RED));
+			hudTicks = 1;
+			return;
 		}
-		
-
-		if( moved || turned) {
-			if(!movingBackward && wouldShipCollide(nextLocation)) {
-				stopMoving();
-				blockedAhead = true;
-			} else {
-				blockedAhead = false;
-				this.shipYaw = nextYaw;
-				moveHelm(nextLocation);
-			}
-			doMoves();
-		}
+		this.shipYaw = nextYaw;
+		moveHelm(nextLocation);
+		doMoves();
+		tickHud();
 	}
 
 	// ------------------------------------------------------------------
-	// Pilot HUD: a boss bar with speed, heading and size, plus a controls
-	// hint in the action bar while stopped.
+	// Speed readout in the action bar; nothing else on screen.
 	// ------------------------------------------------------------------
-	private BossBar hud;
-	private Player hudPlayer;
 	private int hudTicks;
-	private boolean blockedAhead;
 
 	private void showHud() {
-		if( pilot == null )
-			return;
-		hideHud();
-		hud = BossBar.bossBar(Component.empty(), 0f, BossBar.Color.BLUE, BossBar.Overlay.NOTCHED_10);
-		hudPlayer = pilot;
 		hudTicks = 0;
-		blockedAhead = false;
-		updateHud();
-		pilot.showBossBar(hud);
+		showSpeed();
 	}
 
 	private void hideHud() {
-		if( hud != null && hudPlayer != null )
-			hudPlayer.hideBossBar(hud);
-		hud = null;
-		hudPlayer = null;
+		if( pilot != null )
+			pilot.sendActionBar(Component.empty());
 	}
 
 	private void tickHud() {
-		if( hud == null )
+		if( pilot == null )
 			return;
-		hudTicks++;
-		if( hudTicks % 4 == 0 )
-			updateHud();
-		boolean moving = movingForward || movingBackward || autoMove;
-		if( !moving && hudTicks % 40 == 1 && hudPlayer != null )
-			hudPlayer.sendActionBar(Component.text(
-				"W/S ahead/astern  ·  A/D steer  ·  Space cruise  ·  Sprint straighten  ·  Shift leave the helm",
-				NamedTextColor.GRAY));
+		if( ++hudTicks % 10 == 0 )
+			showSpeed();
 	}
 
-	private void updateHud() {
-		Configuration cfg = SimpleShipsPlugin.configuration;
-		float reverseRatio = cfg.shipSpeed > 0 ? cfg.shipReverseSpeed / cfg.shipSpeed : 0.5f;
-		String state;
-		float progress;
-		BossBar.Color color;
-		NamedTextColor stateColor;
-		if( blockedAhead ) {
-			state = "Blocked ahead!";
-			progress = 0f;
-			color = BossBar.Color.RED;
-			stateColor = NamedTextColor.RED;
-		} else if( movingForward || autoMove ) {
-			state = autoMove ? "Cruising" : "Full ahead";
-			progress = speedFactor;
-			color = BossBar.Color.GREEN;
-			stateColor = NamedTextColor.GREEN;
-		} else if( movingBackward ) {
-			state = "Astern";
-			progress = speedFactor * reverseRatio;
-			color = BossBar.Color.YELLOW;
-			stateColor = NamedTextColor.YELLOW;
-		} else {
-			state = "Anchored";
-			progress = 0f;
-			color = BossBar.Color.BLUE;
-			stateColor = NamedTextColor.AQUA;
-		}
-		if( turningLeft && !turningRight )
-			state += "  ◀ port";
-		else if( turningRight && !turningLeft )
-			state += "  starboard ▶";
-
-		Component title = Component.text("⚓ ", NamedTextColor.GOLD)
-			.append(Component.text(state, stateColor))
-			.append(Component.text("   Heading ", NamedTextColor.GRAY))
-			.append(Component.text(heading(), NamedTextColor.WHITE))
-			.append(Component.text("   Sails ", NamedTextColor.GRAY))
-			.append(Component.text(Math.round(speedFactor * 100) + "%", NamedTextColor.WHITE))
-			.append(Component.text("   " + shipBlocks.size() + " blocks", NamedTextColor.DARK_GRAY));
-		hud.name(title);
-		hud.progress(Math.max(0f, Math.min(1f, progress)));
-		hud.color(color);
-	}
-
-	private String heading() {
-		float h = ((shipYaw + 180f) % 360f + 360f) % 360f;
-		String[] names = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
-		return names[Math.round(h / 45f) % 8] + " " + (Math.round(h) % 360) + "°";
+	private void showSpeed() {
+		if( pilot == null )
+			return;
+		hudTicks = 0;
+		int ticks = Math.max(1, SimpleShipsPlugin.configuration.updateTicks);
+		double blocksPerSecond = Math.abs(currentSpeed) * 20.0 / ticks;
+		NamedTextColor color = gear == GEAR_STOP ? NamedTextColor.GRAY
+			: gear == 0 ? NamedTextColor.YELLOW : NamedTextColor.GREEN;
+		StringBuilder bars = new StringBuilder();
+		for(int g = 2; g < GEAR_NAMES.length; g++)
+			bars.append(gear >= g ? "\u25AE" : "\u25AF");
+		pilot.sendActionBar(Component.text(GEAR_NAMES[gear] + "  ", color)
+			.append(Component.text(bars.toString() + "  ", NamedTextColor.GOLD))
+			.append(Component.text(String.format("%.1f blocks/s", blocksPerSecond), NamedTextColor.WHITE)));
 	}
 
 	private void doMoves() {
@@ -449,9 +400,12 @@ public class Ship {
 	 
 		World world = loc.getWorld();
 		for(MovingBlock ls : shipLights ) {
-			ls.remove();
+			Block before = ls.block();
 			ls.moveTo(loc, shipYaw);
-			ls.render();
+			if( !ls.block().equals(before) ) {
+				ls.removeAt(before);
+				ls.render();
+			}
 		}
 
 		for(ArmorStandHandle ash : armorStands ) {
