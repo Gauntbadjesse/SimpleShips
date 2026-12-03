@@ -1,5 +1,17 @@
 # Changelog
 
+## 26.3-3.0
+
+* Ships now sail as real blocks, one block at a time: every block keeps its hitbox, players walk on deck like
+  land, and can place, break and use blocks while she sails. Blocks built on are carried along.
+* Any heading, including diagonals (a staircase of steps); the hull turns in quarter turns past 45 degrees
+* The hold stays dry while sailing and no holes are left in the water behind her
+* Damage: missing hull blocks at or below the waterline (crash or broken by players) are holes that flood her -
+  fill them with any block. Getting much more top-heavy or lopsided than at launch also floods her.
+  Full of water she sinks to the bottom and stays there as a wreck.
+* Fewer chat messages: ongoing trouble is shown in the action bar; chat only for crashes, sinking and new trouble
+* New config: ship-damage.max-load-ratio, ship-damage.max-lean
+
 ## 26.3-2.7
 
 * Walking on a sailing ship feels like land: the deck's motion is given to players as momentum that their own

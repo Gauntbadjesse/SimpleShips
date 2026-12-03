@@ -121,6 +121,8 @@ public class Ship {
 	static final String HELM_TAG = "HELM";
 	final ShipDeck deck = new ShipDeck(this);
 	final ShipDamage damage = new ShipDamage(this);
+	/** sailing with real blocks (the current way ships move) */
+	final BlockSailing sailing = new BlockSailing(this);
 	/** true while the ship is out of its blocks and sailing as display entities */
 	boolean assembled;
 	double baseAnchorY;
@@ -225,43 +227,47 @@ public class Ship {
 
 	public void forceUnmount() {
 		LOG(0,"Force unmount called for %s", getUniqueIdStr());
-		align();
-		disassemble();
-		pilot = null;
+		abandonHelm();
+		sailing.stop();
 	}
-	
+
 	public void unmount(Player player) {
-		if(player == null )
+		if( player == null || pilot == null || !player.equals(pilot) )
 			return;
-		if( pilot == null )
+		// still under way (or in trouble): she carries on without you
+		if( sailing.active && !sailing.sinking && (sailing.isUnderway() || sailing.hasTrouble()) ) {
+			abandonHelm();
+			player.sendMessage(sailing.isUnderway()
+				? "\u00a7eYou left the helm - she keeps sailing at " + GEAR_NAMES[gear] + ". Right-click the helm to take it again."
+				: "\u00a7eYou left the helm. Right-click the helm to take it again.");
 			return;
-		
-		if( player.equals(pilot) ) {
-			if( assembled && (isUnderway() || damage.isDamaged()) ) {
-				leaveHelm();
-				return;
-			}
-			LOG(0,"Unmounted player from %s", getUniqueIdStr());
-			align();
-			disassemble();
-			pilot= null;
 		}
+		abandonHelm();
+		sailing.stop();
+		player.sendActionBar(Component.text("Anchored", NamedTextColor.GRAY));
 	}
 
 	public void mount(Player player) {
 		if( pilot != null ) {
-			LOG(0,player,"A player is already manning this vessel: %s", getUniqueIdStr());
+			player.sendActionBar(Component.text("Someone is already at the helm", NamedTextColor.YELLOW));
 			return;
 		}
-		if( assembled ) {
-			retakeHelm(player);
+		if( sailing.sinking )
 			return;
-		}
+		if( !sailing.active && !sailing.start(player) )
+			return;
 		mountPilot(player);
 		pilot = player;
-		assemble();
-		if(canAssemble)
-			LOG(0,player, "Mounted player on %s", getUniqueIdStr());
+		showHud();
+	}
+
+	/** The pilot gets up (or is thrown off); the ship itself is left as it is. */
+	void abandonHelm() {
+		hideHud();
+		dismountPilot();
+		pilot = null;
+		turningLeft = false;
+		turningRight = false;
 	}
 
 	public boolean isPlayerPilot(Player player) {
@@ -332,95 +338,7 @@ public class Ship {
 	}
 
 	public void doUpdate() {
-		if( !assembled )
-			return;
-		Configuration cfg = SimpleShipsPlugin.configuration;
-		if( damage.sinking ) {
-			sinkStep();
-			return;
-		}
-		damage.tick();
-		if( damage.sinking || !assembled )
-			return;
-
-		// nobody at the helm: rudder centred; with nobody around at all she stops
-		if( pilot == null ) {
-			turningLeft = false;
-			turningRight = false;
-			if( gear != GEAR_STOP && helmAnchor.getWorld().getNearbyPlayers(helmAnchor.getLocation(), 96).isEmpty() )
-				gear = GEAR_STOP;
-		}
-
-		float power = GEAR_POWER[gear];
-		float target = (power >= 0 ? power * cfg.shipSpeed : power * cfg.shipReverseSpeed)
-			* speedFactor * damage.speedMultiplier();
-		// ease toward the throttle: about 2 seconds from stop to full
-		float accel = Math.max(0.002f, cfg.shipSpeed / 40f) * cfg.updateTicks;
-		if( currentSpeed < target )
-			currentSpeed = Math.min(target, currentSpeed + accel);
-		else if( currentSpeed > target )
-			currentSpeed = Math.max(target, currentSpeed - accel * 1.5f);
-
-		// rudder: ramps up to 2.5 degrees per tick, eases back when released
-		float maxTurn = 2.5f * cfg.updateTicks;
-		float turnTarget = (turningRight ? maxTurn : 0f) - (turningLeft ? maxTurn : 0f);
-		float turnStep = 0.25f * cfg.updateTicks;
-		if( turnRate < turnTarget )
-			turnRate = Math.min(turnTarget, turnRate + turnStep);
-		else if( turnRate > turnTarget )
-			turnRate = Math.max(turnTarget, turnRate - turnStep);
-
-		boolean moving = Math.abs(currentSpeed) > 0.0001f;
-		boolean turning = Math.abs(turnRate) > 0.0001f;
-		Location old = helmAnchor.getLocation().clone();
-		float oldYaw = this.shipYaw;
-		// water aboard makes her ride lower
-		double rideY = baseAnchorY - damage.riding();
-		boolean settling = Math.abs(old.getY() - rideY) > 0.001;
-
-		if( !moving && !turning && !settling ) {
-			updateDeck();
-			tickHud();
-			// left alone, stopped and sound: drop anchor (back to blocks)
-			if( pilot == null && gear == GEAR_STOP && !damage.isDamaged() ) {
-				if( ++idleTicks > 60 ) {
-					idleTicks = 0;
-					align();
-					disassemble();
-				}
-			} else {
-				idleTicks = 0;
-			}
-			return;
-		}
-		idleTicks = 0;
-
-		float nextYaw = turning ? UtilFuncs.wrapDegrees(this.shipYaw + turnRate) : this.shipYaw;
-		Location nextLocation = old.clone();
-		if( moving ) {
-			Vector3f forward = new Vector3f(0, 0, 1);
-			new Quaternionf().rotateY((float)Math.toRadians(nextYaw)).transform(forward);
-			forward.mul(currentSpeed);
-			//Minecraft space means the X parameter is negated
-			nextLocation.add(-forward.x, 0, forward.z);
-		}
-		nextLocation.setYaw(nextYaw);
-		if( settling )
-			nextLocation.setY(old.getY() + Math.max(-0.01, Math.min(0.01, rideY - old.getY())));
-
-		if( (moving || turning) && wouldShipCollide(nextLocation) ) {
-			float impact = Math.abs(currentSpeed) / Math.max(0.0001f, cfg.shipSpeed);
-			stopMoving();
-			damage.onCrash(impact);
-			updateDeck();
-			hudTicks = 1;
-			return;
-		}
-		this.shipYaw = nextYaw;
-		moveHelm(nextLocation);
-		doMoves();
-		updateDeck();
-		updateChunkTickets();
+		sailing.tick();
 		tickHud();
 	}
 
@@ -460,8 +378,8 @@ public class Ship {
 		Component line = Component.text(GEAR_NAMES[gear] + "  ", color)
 			.append(Component.text(bars.toString() + "  ", NamedTextColor.GOLD))
 			.append(Component.text(String.format("%.1f blocks/s", blocksPerSecond), NamedTextColor.WHITE));
-		if( damage.isDamaged() )
-			line = line.append(Component.text("   ")).append(damage.status());
+		if( sailing.hasTrouble() )
+			line = line.append(Component.text("   ")).append(sailing.status());
 		pilot.sendActionBar(line);
 	}
 

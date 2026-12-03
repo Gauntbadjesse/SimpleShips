@@ -41,6 +41,8 @@ public class Configuration {
 	float floodSecondsPerLeak = 60f;
 	float bailSeconds = 45f;
 	int maxLeaks = 6;
+	float maxLoadRatio = 3f;
+	float maxLean = 0.35f;
 
 	Configuration() {
 	}

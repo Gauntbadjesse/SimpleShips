@@ -324,7 +324,7 @@ public class HelmListener implements Listener {
 
 	public void doUpdate() {
 		for(Ship ship : shipById.values()) {
-			if( ship.isPiloted() || ship.assembled ) {
+			if( ship.isPiloted() || ship.sailing.active ) {
 				ship.doUpdate();
 			}
 		}

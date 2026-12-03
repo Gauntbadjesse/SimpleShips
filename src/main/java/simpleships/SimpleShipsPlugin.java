@@ -291,6 +291,8 @@ public class SimpleShipsPlugin extends JavaPlugin {
 				configuration.floodSecondsPerLeak = (float)Math.max(1, dmg.getDouble("flood-seconds-per-leak", 60));
 				configuration.bailSeconds = (float)Math.max(1, dmg.getDouble("bail-seconds", 45));
 				configuration.maxLeaks = dmg.getInt("max-leaks", 6);
+				configuration.maxLoadRatio = (float)dmg.getDouble("max-load-ratio", 3.0);
+				configuration.maxLean = (float)dmg.getDouble("max-lean", 0.35);
 			}
 		}	
 		ShipRules.load(getConfig());
