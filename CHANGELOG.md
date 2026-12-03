@@ -1,5 +1,12 @@
 # Changelog
 
+## 26.3-2.7
+
+* Walking on a sailing ship feels like land: the deck's motion is given to players as momentum that their own
+  client glides them with every frame, instead of position nudges; players standing still are held on their spot
+* No more holes in the water where a ship set sail: hull blocks at or below the waterline, and air trapped in
+  the hull below it, are filled with water source blocks
+
 ## 26.3-2.6
 
 * Smooth walking on a sailing ship: players are moved with the deck by a relative nudge that keeps their own

@@ -41,6 +41,7 @@ final class SmoothCarry {
 	private static Constructor<?> positionMoveRotation;
 	private static Constructor<?> packet;
 	private static Set<?> allRelative;
+	private static Set<?> pushRelative;
 	private static Object zero;
 
 	private SmoothCarry() {}
@@ -64,6 +65,12 @@ final class SmoothCarry {
 			positionMoveRotation = pmrType.getConstructor(vecType, vecType, float.class, float.class);
 			Class relativeType = Class.forName("net.minecraft.world.entity.Relative");
 			allRelative = EnumSet.allOf(relativeType);
+			// everything relative except turning the momentum with the yaw change
+			EnumSet push = EnumSet.allOf(relativeType);
+			for(Object c : relativeType.getEnumConstants())
+				if( ((Enum)c).name().equals("ROTATE_DELTA") )
+					push.remove(c);
+			pushRelative = push;
 			Class<?> packetClass = Class.forName("net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket");
 			packet = packetClass.getConstructor(int.class, pmrType, Set.class);
 			zero = vec3.newInstance(0d, 0d, 0d);
@@ -99,6 +106,28 @@ final class SmoothCarry {
 			}
 		}
 		throw new NoSuchMethodException(name);
+	}
+
+	/**
+	 * Add (dvx, dvz) to the player's own momentum and turn their view by
+	 * dYaw, on their client, without moving them directly.  Their client
+	 * then glides them along with its normal physics every frame, which is
+	 * what makes riding a deck feel like walking on land.
+	 * @return false if not supported here
+	 */
+	static boolean push(Player player, double dvx, double dvz, float dYaw) {
+		if( !init(player) )
+			return false;
+		try {
+			Object change = positionMoveRotation.newInstance(zero, vec3.newInstance(dvx, 0d, dvz), dYaw, 0f);
+			Object pkt = packet.newInstance(-1, change, pushRelative);
+			send.invoke(connection.get(getHandle.invoke(player)), pkt);
+			return true;
+		} catch( Throwable t ) {
+			ok = false;
+			java.util.logging.Logger.getLogger("SimpleShips").warning("Smooth deck movement failed (" + t + "); using teleports instead");
+			return false;
+		}
 	}
 
 	/**

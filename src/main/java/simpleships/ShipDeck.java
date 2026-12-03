@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.bukkit.GameMode;
+import org.bukkit.Input;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -55,6 +56,12 @@ final class ShipDeck {
 	private final Map<UUID, Pose> fallbackPose = new HashMap<>();
 	private final Map<UUID, Integer> fallbackTick = new HashMap<>();
 	private int tick;
+	/** per rider: carried momentum their client has (after friction), and where they stand on the deck */
+	private static final class Rider {
+		double mx, mz;
+		double[] spot;
+	}
+	private final Map<UUID, Rider> riders = new HashMap<>();
 	/** drawn poses of the last ticks, newest first */
 	private final ArrayDeque<Pose> history = new ArrayDeque<>();
 	private Set<Long> cachedCells;
@@ -139,17 +146,14 @@ final class ShipDeck {
 			boolean wasOnboard = onboard.contains(p.getUniqueId());
 			if( isOnShip(world, now[0], loc.getY(), now[1], cells, wasOnboard) ) {
 				nowOnboard.add(p.getUniqueId());
-				if( posed ) {
-					double[] was = follow(loc.getX(), loc.getZ(), seen, from);
-					if( !SmoothCarry.carry(p, now[0] - was[0], 0, now[1] - was[1], dYaw) )
-						fallbackCarry(p, loc, from, to);
-				}
+				carry(p, loc, seen, from, to, now, dYaw, posed);
 			}
 			collectBarriers(world, now[0], loc.getY(), now[1], cells, needed);
 		}
 		onboard.clear();
 		onboard.addAll(nowOnboard);
 		fallbackPose.keySet().retainAll(nowOnboard);
+		riders.keySet().retainAll(nowOnboard);
 		fallbackTick.keySet().retainAll(nowOnboard);
 
 		for(Block b : needed) {
@@ -190,6 +194,71 @@ final class ShipDeck {
 						return true;
 		}
 		return false;
+	}
+
+	/**
+	 * Give the rider the deck's motion as momentum.  Their client moves
+	 * itself with it every frame (like standing on land that happens to be
+	 * moving); we only top up what friction took away since last tick.
+	 * A rider who isn't pressing anything is gently held on their spot.
+	 */
+	private void carry(Player p, Location loc, Pose seen, Pose from, Pose to, double[] now, float dYaw, boolean posed) {
+		Rider r = riders.computeIfAbsent(p.getUniqueId(), k -> new Rider());
+		double[] was = follow(loc.getX(), loc.getZ(), seen, from);
+		double dispX = now[0] - was[0], dispZ = now[1] - was[1];
+		boolean ground = p.isOnGround();
+		double keep = ground ? friction(loc) * 0.91 : 0.91;
+
+		// what the client still carries from last tick vs what it needs now
+		double ix = dispX - r.mx, iz = dispZ - r.mz;
+
+		Input in = p.getCurrentInput();
+		boolean busy = !ground || in.isForward() || in.isBackward() || in.isLeft() || in.isRight() || in.isJump();
+		double[] local = toLocal(now, to);
+		if( busy || r.spot == null || !posed ) {
+			r.spot = local;
+		} else {
+			double[] want = toWorld(r.spot, to);
+			double ex = want[0] - now[0], ez = want[1] - now[1];
+			if( ex * ex + ez * ez > 2.25 ) {
+				r.spot = local;
+			} else {
+				ix += Math.max(-0.05, Math.min(0.05, ex * 0.08));
+				iz += Math.max(-0.05, Math.min(0.05, ez * 0.08));
+			}
+		}
+		r.mx = dispX * keep;
+		r.mz = dispZ * keep;
+
+		if( Math.abs(ix) < 1e-5 && Math.abs(iz) < 1e-5 && Math.abs(dYaw) < 1e-4 )
+			return;
+		if( !SmoothCarry.push(p, ix, iz, dYaw) && posed )
+			fallbackCarry(p, loc, from, to);
+	}
+
+	/** How much momentum a player keeps per tick on the block they stand on (vanilla slipperiness). */
+	private static double friction(Location loc) {
+		Material m = loc.clone().add(0, -0.5, 0).getBlock().getType();
+		return switch( m ) {
+			case ICE, PACKED_ICE, FROSTED_ICE -> 0.98;
+			case BLUE_ICE -> 0.989;
+			case SLIME_BLOCK -> 0.8;
+			default -> 0.6;
+		};
+	}
+
+	/** World x/z to the ship's own (assembly) frame, relative to the anchor. */
+	private double[] toLocal(double[] w, Pose pose) {
+		double th = Math.toRadians(pose.yaw() - ship.shipYawAtAssemble);
+		double c = Math.cos(th), s = Math.sin(th);
+		double vx = w[0] - pose.x(), vz = w[1] - pose.z();
+		return new double[]{ vx * c + vz * s, -vx * s + vz * c };
+	}
+
+	private double[] toWorld(double[] o, Pose pose) {
+		double th = Math.toRadians(ship.shipYawAtAssemble - pose.yaw());
+		double c = Math.cos(th), s = Math.sin(th);
+		return new double[]{ pose.x() + o[0] * c + o[1] * s, pose.z() - o[0] * s + o[1] * c };
 	}
 
 	private Pose poseAgo(int ticks) {
@@ -274,6 +343,7 @@ final class ShipDeck {
 		fallbackPose.clear();
 		fallbackTick.clear();
 		history.clear();
+		riders.clear();
 		cachedCells = null;
 	}
 }

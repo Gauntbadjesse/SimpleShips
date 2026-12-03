@@ -10,6 +10,7 @@ package simpleships;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -614,13 +615,24 @@ public class Ship {
 		LOG(0,"Found %d item frames, %d armor stands, %d interactions, %d entities", itemFrames.size(), armorStands.size(), interactions.size(), otherDisplayEntities.size());
 		createItemFrameDisplays();
 		
+		// waterline: the highest hull block with water beside it.  Everything of
+		// the ship at or below it, and any air trapped inside the hull below
+		// it, becomes water source blocks, so no holes are left behind.
+		int waterline = Integer.MIN_VALUE;
+		for(Location r : toRemove)
+			if( r.getBlockY() > waterline && isBlockTouchingWater(r) )
+				waterline = r.getBlockY();
+		Map<Long, Integer> hullBottom = new HashMap<>();
+		for(Location r : toRemove)
+			hullBottom.merge(((long)r.getBlockX() << 32) ^ (r.getBlockZ() & 0xffffffffL), r.getBlockY(), Math::min);
+
 		for(Location remove : toRemove) {
 			Material mat = Material.AIR;
 			if( remove.getBlock().getBlockData() instanceof Waterlogged waterlogged) {
 				if( waterlogged.isWaterlogged() ) {
 					mat = Material.WATER;
 				}
-			} else if( isBlockTouchingWater(remove)) {
+			} else if( isBlockTouchingWater(remove) || remove.getBlockY() <= waterline ) {
 				mat = Material.WATER;
 			}
 
@@ -631,6 +643,17 @@ public class Ship {
 			remove.getBlock().setType(mat, false);
 		}
 
+		if( waterline != Integer.MIN_VALUE ) {
+			World w = startLoc.getWorld();
+			for(var e : hullBottom.entrySet()) {
+				int x = (int)(e.getKey() >> 32), z = e.getKey().intValue();
+				for(int y = e.getValue(); y <= waterline; y++) {
+					Block b = w.getBlockAt(x, y, z);
+					if( b.getType() == Material.AIR || b.getType() == Material.CAVE_AIR )
+						b.setType(Material.WATER, false);
+				}
+			}
+		}
 		startSailing();
 		pilot.sendMessage("\u00a7aShip assembled: " + assembledSummary);
 		showHud();
