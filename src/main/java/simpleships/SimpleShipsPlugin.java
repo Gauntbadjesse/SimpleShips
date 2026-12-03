@@ -283,6 +283,15 @@ public class SimpleShipsPlugin extends JavaPlugin {
 				configuration.lerpDuration = moveSettings.getInt("lerp-duration", Configuration.LERP_DURATION_DEFAULT);
 			}
 			BlockSupport.initAllowedBlocksFromConfig(cfg);
+			configuration.walkableDecks = cfg.getBoolean("walkable-decks", true);
+			ConfigurationSection dmg = cfg.getConfigurationSection("ship-damage");
+			if( dmg != null ) {
+				configuration.damageEnabled = dmg.getBoolean("enabled", true);
+				configuration.minImpactPercent = (float)dmg.getDouble("min-impact-percent", 35);
+				configuration.floodSecondsPerLeak = (float)Math.max(1, dmg.getDouble("flood-seconds-per-leak", 60));
+				configuration.bailSeconds = (float)Math.max(1, dmg.getDouble("bail-seconds", 45));
+				configuration.maxLeaks = dmg.getInt("max-leaks", 6);
+			}
 		}	
 		ShipRules.load(getConfig());
 		ShipRegistry.load(this);

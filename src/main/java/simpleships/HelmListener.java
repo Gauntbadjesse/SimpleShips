@@ -13,6 +13,10 @@ import java.util.UUID;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Input;
+import org.bukkit.entity.Interaction;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -292,9 +296,35 @@ public class HelmListener implements Listener {
 	}
 
 
+	/** Right-click on a sailing ship's wheel (take the helm) or on a leak (patch it). */
+	@EventHandler
+	public void onShipControlClicked(PlayerInteractEntityEvent event) {
+		if( !(event.getRightClicked() instanceof Interaction hit) )
+			return;
+		String tag = hit.getPersistentDataContainer().get(Ship.CONTROL_KEY, PersistentDataType.STRING);
+		if( tag == null )
+			return;
+		event.setCancelled(true);
+		if( event.getHand() != EquipmentSlot.HAND )
+			return;
+		String id = hit.getPersistentDataContainer().get(Constants.SHIP_HELM_ID_KEY, PersistentDataType.STRING);
+		Ship ship = id == null ? null : shipById.get(id);
+		if( ship == null || !ship.assembled ) {
+			hit.remove();
+			return;
+		}
+		Player player = event.getPlayer();
+		if( ShipDamage.LEAK_TAG.equals(tag) ) {
+			ship.damage.patch(player, hit);
+		} else if( Ship.HELM_TAG.equals(tag) && ship.retakeHelm(player) ) {
+			mountedPlayers.put(ship.getUniqueIdStr(), player);
+			playerToShip.put(player.getUniqueId(), ship);
+		}
+	}
+
 	public void doUpdate() {
 		for(Ship ship : shipById.values()) {
-			if( ship.isPiloted()) {
+			if( ship.isPiloted() || ship.assembled ) {
 				ship.doUpdate();
 			}
 		}

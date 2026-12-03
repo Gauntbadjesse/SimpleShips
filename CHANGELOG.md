@@ -1,5 +1,17 @@
 # Changelog
 
+## 26.3-2.5
+
+* Get up from the helm while under way: the ship keeps sailing at her gear; right-click the wheel to take it again
+* Walk around on a sailing ship: invisible barriers follow the deck, and players on board are carried along
+* Hull damage: ramming something at speed opens leaks; patch them with planks (right-click the spraying water)
+  before she fills up, or she sinks and her wreck settles on the bottom
+* Flooded ships ride lower and sail slower; patched ships are bailed dry over time
+* A stopped, undamaged ship with nobody at the helm drops anchor (turns back into blocks) after 3 seconds
+* Unattended ships stop when no player is within 96 blocks; sailing ships keep their chunks loaded
+* Collisions are now checked when going astern too
+* New config: walkable-decks, ship-damage section
+
 ## 26.3-2.4
 
 * Fixed the pilot stuttering while sailing: the pilot now rides an invisible display entity that moves

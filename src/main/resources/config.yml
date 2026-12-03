@@ -9,6 +9,19 @@ move-settings:
   teleport-duration:  3
   lerp-duration:      0
 
+# Players can get up and walk around on a ship while she sails
+# (invisible barrier blocks follow the deck under and around them).
+walkable-decks: true
+
+# Ramming something at speed breaches the hull. Patch each leak by right-clicking
+# the spraying water on deck with planks; if she fills with water she sinks as a wreck.
+ship-damage:
+  enabled: true
+  min-impact-percent:     35   # bumps slower than this (percent of full speed) do no damage
+  flood-seconds-per-leak: 60   # one leak sinks her in 60s, two in 30s, three in 20s...
+  bail-seconds:           45   # time to bail a full ship dry once every leak is patched
+  max-leaks:              6
+
 # Textures for the helm wheel and passenger seat.
 # The pack is also saved as plugins/SimpleShipsPlugin/SimpleShips-resourcepack.zip
 # if you would rather merge it into your own server pack (then set serve: false).

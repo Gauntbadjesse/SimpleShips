@@ -17,6 +17,15 @@ import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import io.papermc.paper.entity.TeleportFlag;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.entity.Interaction;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.Axis;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.Bukkit;
@@ -105,6 +114,23 @@ public class Ship {
 	boolean canAssemble;
 	/** 0..1, how much of full speed this ship's sails give it (see ShipRules) */
 	float speedFactor = 1f;
+
+	/** PDC tag on the clickable hitboxes of a sailing ship (helm, leaks) */
+	static final NamespacedKey CONTROL_KEY = new NamespacedKey(Constants.NAME_SPACE, "ship_control");
+	static final String HELM_TAG = "HELM";
+	final ShipDeck deck = new ShipDeck(this);
+	final ShipDamage damage = new ShipDamage(this);
+	/** true while the ship is out of its blocks and sailing as display entities */
+	boolean assembled;
+	double baseAnchorY;
+	float radius = 1f;
+	Vector3f helmOffset;
+	Interaction helmClicker;
+	private int idleTicks;
+	private int sinkTicks;
+	private double sinkTargetY;
+	private final Set<Long> tickets = new HashSet<>();
+	private World ticketWorld;
 
 	BoundingBox shipBounds;
 
@@ -210,6 +236,10 @@ public class Ship {
 			return;
 		
 		if( player.equals(pilot) ) {
+			if( assembled && (isUnderway() || damage.isDamaged()) ) {
+				leaveHelm();
+				return;
+			}
 			LOG(0,"Unmounted player from %s", getUniqueIdStr());
 			align();
 			disassemble();
@@ -220,6 +250,10 @@ public class Ship {
 	public void mount(Player player) {
 		if( pilot != null ) {
 			LOG(0,player,"A player is already manning this vessel: %s", getUniqueIdStr());
+			return;
+		}
+		if( assembled ) {
+			retakeHelm(player);
 			return;
 		}
 		mountPilot(player);
@@ -297,10 +331,28 @@ public class Ship {
 	}
 
 	public void doUpdate() {
+		if( !assembled )
+			return;
 		Configuration cfg = SimpleShipsPlugin.configuration;
+		if( damage.sinking ) {
+			sinkStep();
+			return;
+		}
+		damage.tick();
+		if( damage.sinking || !assembled )
+			return;
+
+		// nobody at the helm: rudder centred; with nobody around at all she stops
+		if( pilot == null ) {
+			turningLeft = false;
+			turningRight = false;
+			if( gear != GEAR_STOP && helmAnchor.getWorld().getNearbyPlayers(helmAnchor.getLocation(), 96).isEmpty() )
+				gear = GEAR_STOP;
+		}
+
 		float power = GEAR_POWER[gear];
-		float target = power >= 0 ? power * cfg.shipSpeed * speedFactor
-											 : power * cfg.shipReverseSpeed * speedFactor;
+		float target = (power >= 0 ? power * cfg.shipSpeed : power * cfg.shipReverseSpeed)
+			* speedFactor * damage.speedMultiplier();
 		// ease toward the throttle: about 2 seconds from stop to full
 		float accel = Math.max(0.002f, cfg.shipSpeed / 40f) * cfg.updateTicks;
 		if( currentSpeed < target )
@@ -319,33 +371,55 @@ public class Ship {
 
 		boolean moving = Math.abs(currentSpeed) > 0.0001f;
 		boolean turning = Math.abs(turnRate) > 0.0001f;
-		if( !moving && !turning ) {
+		Location old = helmAnchor.getLocation().clone();
+		float oldYaw = this.shipYaw;
+		// water aboard makes her ride lower
+		double rideY = baseAnchorY - damage.riding();
+		boolean settling = Math.abs(old.getY() - rideY) > 0.001;
+
+		if( !moving && !turning && !settling ) {
+			deck.update(old, oldYaw, old, oldYaw);
 			tickHud();
+			// left alone, stopped and sound: drop anchor (back to blocks)
+			if( pilot == null && gear == GEAR_STOP && !damage.isDamaged() ) {
+				if( ++idleTicks > 60 ) {
+					idleTicks = 0;
+					align();
+					disassemble();
+				}
+			} else {
+				idleTicks = 0;
+			}
 			return;
 		}
+		idleTicks = 0;
 
 		float nextYaw = turning ? UtilFuncs.wrapDegrees(this.shipYaw + turnRate) : this.shipYaw;
-		Location nextLocation = helmAnchor.getLocation().clone();
+		Location nextLocation = old.clone();
 		if( moving ) {
 			Vector3f forward = new Vector3f(0, 0, 1);
 			new Quaternionf().rotateY((float)Math.toRadians(nextYaw)).transform(forward);
 			forward.mul(currentSpeed);
 			//Minecraft space means the X parameter is negated
-			nextLocation.add(-forward.x, forward.y, forward.z);
+			nextLocation.add(-forward.x, 0, forward.z);
 		}
 		nextLocation.setYaw(nextYaw);
+		if( settling )
+			nextLocation.setY(old.getY() + Math.max(-0.01, Math.min(0.01, rideY - old.getY())));
 
-		if( currentSpeed >= 0 && wouldShipCollide(nextLocation) ) {
-			boolean wasMoving = gear != GEAR_STOP || moving;
+		if( (moving || turning) && wouldShipCollide(nextLocation) ) {
+			float impact = Math.abs(currentSpeed) / Math.max(0.0001f, cfg.shipSpeed);
 			stopMoving();
-			if( wasMoving && pilot != null )
-				pilot.sendActionBar(Component.text("Blocked ahead - all stop", NamedTextColor.RED));
+			damage.onCrash(impact);
+			deck.update(old, oldYaw, old, oldYaw);
 			hudTicks = 1;
 			return;
 		}
 		this.shipYaw = nextYaw;
 		moveHelm(nextLocation);
 		doMoves();
+		deck.update(old, oldYaw, nextLocation, nextYaw);
+		updateChunkTickets();
 		tickHud();
 	}
 
@@ -382,9 +456,12 @@ public class Ship {
 		StringBuilder bars = new StringBuilder();
 		for(int g = 2; g < GEAR_NAMES.length; g++)
 			bars.append(gear >= g ? "\u25AE" : "\u25AF");
-		pilot.sendActionBar(Component.text(GEAR_NAMES[gear] + "  ", color)
+		Component line = Component.text(GEAR_NAMES[gear] + "  ", color)
 			.append(Component.text(bars.toString() + "  ", NamedTextColor.GOLD))
-			.append(Component.text(String.format("%.1f blocks/s", blocksPerSecond), NamedTextColor.WHITE)));
+			.append(Component.text(String.format("%.1f blocks/s", blocksPerSecond), NamedTextColor.WHITE));
+		if( damage.isDamaged() )
+			line = line.append(Component.text("   ")).append(damage.status());
+		pilot.sendActionBar(line);
 	}
 
 	private void doMoves() {
@@ -419,6 +496,9 @@ public class Ship {
 		for(InteractionHandle ih : interactions ) {
 			ih.move(loc, shipYaw);
 		}
+		if( helmClicker != null && helmClicker.isValid() && helmOffset != null )
+			helmClicker.teleport(cellBase(helmOffset).add(0, -0.05, 0));
+		damage.moveMarkers();
 	}
 
 	private void assemble() {
@@ -551,6 +631,7 @@ public class Ship {
 			remove.getBlock().setType(mat, false);
 		}
 
+		startSailing();
 		pilot.sendMessage("\u00a7aShip assembled: " + assembledSummary);
 		showHud();
 		LOG(0, pilot, "Ship assembled with %d blocks bounds (%f,%f,%f) => (%f,%f,%f)   (%f,%f,%f)",
@@ -579,6 +660,8 @@ public class Ship {
 			int z = nextAnchor.getBlockZ() + Math.round(rotated.z);
 
 			Block block = world.getBlockAt(x,y,z);
+			if( deck.isBarrier(block) )
+				continue;
 			if( !BlockSupport.canPassThru(block) )
 				return true;
 		}
@@ -587,6 +670,7 @@ public class Ship {
 
 	private void disassemble() {
 		hideHud();
+		endSailing();
 		Location helmLoc = helmAnchor.getLocation().clone();
 		World world = helmLoc.getWorld();
 
@@ -1472,6 +1556,238 @@ public class Ship {
 			restored.update(true, false);
 		}
 		
+	}
+
+	// ------------------------------------------------------------------
+	// Sailing state: crew, helm hitbox, sinking, chunk tickets
+	// ------------------------------------------------------------------
+
+	/** Bottom-centre of a ship cell (offset from assembly) where the hull is right now. */
+	Location cellBase(Vector3f off) {
+		Location a = helmAnchor.getLocation();
+		double th = Math.toRadians(shipYawAtAssemble - shipYaw);
+		double c = Math.cos(th), s = Math.sin(th);
+		return new Location(a.getWorld(), a.getX() + off.x * c + off.z * s, a.getY() - HELM_VERTICAL_OFFSET + off.y,
+											 a.getZ() - off.x * s + off.z * c);
+	}
+
+	/** The pilot, seated passengers and everyone on or right next to the ship. */
+	Collection<Player> crew() {
+		Map<UUID, Player> out = new LinkedHashMap<>();
+		if( pilot != null )
+			out.put(pilot.getUniqueId(), pilot);
+		for(PassengerSeatHandle psh : passengerSeats) {
+			Player rider = psh.seat.getPassenger();
+			if( rider != null )
+				out.putIfAbsent(rider.getUniqueId(), rider);
+		}
+		Location a = helmAnchor.getLocation();
+		for(Player p : a.getWorld().getNearbyPlayers(a, radius + 6))
+			out.putIfAbsent(p.getUniqueId(), p);
+		return out.values();
+	}
+
+	void crewMessage(String msg) {
+		for(Player p : crew())
+			p.sendMessage(msg);
+	}
+
+	void crewActionBar(Component msg) {
+		crewActionBar(msg, false);
+	}
+
+	void crewActionBar(Component msg, boolean skipPilot) {
+		for(Player p : crew())
+			if( !(skipPilot && p.equals(pilot)) )
+				p.sendActionBar(msg);
+	}
+
+	boolean isUnderway() {
+		return gear != GEAR_STOP || Math.abs(currentSpeed) > 0.001f;
+	}
+
+	/** Just assembled: remember the waterline, size and helm, spawn the helm hitbox. */
+	private void startSailing() {
+		assembled = true;
+		idleTicks = 0;
+		baseAnchorY = helmAnchor.getLocation().getY();
+		radius = 1f;
+		helmOffset = null;
+		for(MaterializedBlock mb : shipBlocks) {
+			Vector3f o = mb.offset();
+			radius = Math.max(radius, (float)Math.sqrt(o.x * o.x + o.z * o.z) + 1f);
+			if( mb.data() != null && CustomBlocks.kindOf(mb.data()) == CustomBlocks.Kind.HELM )
+				helmOffset = new Vector3f(o);
+		}
+		if( helmOffset != null ) {
+			Location loc = cellBase(helmOffset).add(0, -0.05, 0);
+			helmClicker = loc.getWorld().spawn(loc, Interaction.class, i -> {
+					i.setInteractionWidth(1.1f);
+					i.setInteractionHeight(1.1f);
+					i.setResponsive(true);
+					i.setPersistent(false);
+					i.getPersistentDataContainer().set(CONTROL_KEY, PersistentDataType.STRING, HELM_TAG);
+					i.getPersistentDataContainer().set(Constants.SHIP_HELM_ID_KEY, PersistentDataType.STRING, getUniqueIdStr());
+				});
+			Constants.markShipComponent(helmClicker);
+		}
+		updateChunkTickets();
+	}
+
+	/** Back to blocks (or sunk): take away everything that only exists while sailing. */
+	private void endSailing() {
+		deck.clear();
+		damage.clear();
+		if( helmClicker != null ) {
+			helmClicker.remove();
+			helmClicker = null;
+		}
+		clearChunkTickets();
+		assembled = false;
+		idleTicks = 0;
+	}
+
+	/** Someone right-clicked the wheel of a ship that is sailing without a pilot. */
+	public boolean retakeHelm(Player player) {
+		if( !assembled || damage.sinking )
+			return false;
+		if( pilot != null ) {
+			player.sendActionBar(Component.text("Someone is already at the helm", NamedTextColor.YELLOW));
+			return false;
+		}
+		mountPilot(player);
+		pilot = player;
+		hudTicks = 0;
+		showSpeed();
+		player.sendMessage("\u00a7aYou take the helm.");
+		return true;
+	}
+
+	/** The pilot gets up while she is still sailing (or damaged): the ship carries on. */
+	private void leaveHelm() {
+		Player p = pilot;
+		hideHud();
+		dismountPilot();
+		pilot = null;
+		turningLeft = false;
+		turningRight = false;
+		if( p == null )
+			return;
+		if( isUnderway() )
+			p.sendMessage("\u00a7eYou left the helm - she keeps sailing at " + GEAR_NAMES[gear]
+										+ ". Right-click the wheel to take it again.");
+		else
+			p.sendMessage("\u00a7eYou left the helm. Patch the leaks, then take the helm and get off to drop anchor.");
+	}
+
+	/** Full of water: she goes down to the bottom and becomes a wreck there. */
+	void startSinking() {
+		if( damage.sinking )
+			return;
+		Location at = helmAnchor.getLocation();
+		World world = at.getWorld();
+		for(Player p : world.getNearbyPlayers(at, 64))
+			p.sendMessage("\u00a74\u00a7lShe's sinking! Abandon ship!");
+		if( pilot != null ) {
+			hideHud();
+			dismountPilot();
+			pilot = null;
+		}
+		damage.sinking = true;
+		damage.removeHitboxes();
+		stopMoving();
+		deck.clear();
+		removeShipLights();
+		shipLights.clear();
+		if( helmClicker != null ) {
+			helmClicker.remove();
+			helmClicker = null;
+		}
+		// find where she comes to rest, facing the nearest compass direction
+		float restYaw = UtilFuncs.getCardinalYaw(shipYaw);
+		int ax = at.getBlockX(), az = at.getBlockZ();
+		int y = at.getBlockY();
+		while( y > at.getBlockY() - 64 && wreckFits(world, ax, y - 1, az, restYaw) )
+			y--;
+		sinkTargetY = y + HELM_VERTICAL_OFFSET;
+		sinkTicks = 0;
+		world.playSound(at, Sound.ENTITY_GENERIC_SPLASH, 2f, 0.5f);
+		world.playSound(at, Sound.BLOCK_WOOD_BREAK, 2f, 0.4f);
+	}
+
+	private boolean wreckFits(World world, int ax, int y, int az, float restYaw) {
+		Vector3f r = new Vector3f();
+		for(MaterializedBlock mb : shipBlocks) {
+			if( mb.data() == null )
+				continue;
+			r = UtilFuncs.rotateOffsetCardinal(mb.offset(), shipYawAtAssemble, restYaw, r);
+			int by = y + Math.round(r.y);
+			if( by <= world.getMinHeight() )
+				return false;
+			if( !BlockSupport.canPassThru(world.getBlockAt(ax + Math.round(r.x), by, az + Math.round(r.z))) )
+				return false;
+		}
+		return true;
+	}
+
+	private void sinkStep() {
+		Location loc = helmAnchor.getLocation().clone();
+		double y = Math.max(sinkTargetY, loc.getY() - 0.04);
+		loc.setY(y);
+		moveHelm(loc);
+		doMoves();
+		updateChunkTickets();
+		if( ++sinkTicks % 4 == 0 )
+			loc.getWorld().spawnParticle(Particle.BUBBLE_COLUMN_UP, loc, 40, radius / 2, 1.0, radius / 2, 0.1);
+		if( sinkTicks % 40 == 0 )
+			loc.getWorld().playSound(loc, Sound.BLOCK_BUBBLE_COLUMN_WHIRLPOOL_AMBIENT, 1.5f, 0.6f);
+		if( y <= sinkTargetY + 1e-6 ) {
+			align();
+			disassemble();
+			Location at = helmAnchor.getLocation();
+			for(Player p : at.getWorld().getNearbyPlayers(at, 64))
+				p.sendMessage("\u00a73The ship has gone down. Her wreck lies on the bottom.");
+		}
+	}
+
+	private static long chunkKey(int x, int z) {
+		return ((long)x << 32) | (z & 0xffffffffL);
+	}
+
+	/** Keep the chunks under a sailing ship loaded so her entities are never unloaded. */
+	private void updateChunkTickets() {
+		Location a = helmAnchor.getLocation();
+		World w = a.getWorld();
+		int r = 1 + (int)(radius / 16f);
+		int cx = a.getBlockX() >> 4, cz = a.getBlockZ() >> 4;
+		Set<Long> want = new HashSet<>();
+		for(int dx = -r; dx <= r; dx++)
+			for(int dz = -r; dz <= r; dz++)
+				want.add(chunkKey(cx + dx, cz + dz));
+		if( want.equals(tickets) && w.equals(ticketWorld) )
+			return;
+		Plugin plugin = JavaPlugin.getPlugin(SimpleShipsPlugin.class);
+		if( ticketWorld != null && !ticketWorld.equals(w) )
+			clearChunkTickets();
+		for(long k : tickets)
+			if( !want.contains(k) )
+				w.removePluginChunkTicket((int)(k >> 32), (int)k, plugin);
+		for(long k : want)
+			if( !tickets.contains(k) )
+				w.addPluginChunkTicket((int)(k >> 32), (int)k, plugin);
+		tickets.clear();
+		tickets.addAll(want);
+		ticketWorld = w;
+	}
+
+	private void clearChunkTickets() {
+		if( ticketWorld != null ) {
+			Plugin plugin = JavaPlugin.getPlugin(SimpleShipsPlugin.class);
+			for(long k : tickets)
+				ticketWorld.removePluginChunkTicket((int)(k >> 32), (int)k, plugin);
+		}
+		tickets.clear();
+		ticketWorld = null;
 	}
 
 	private void moveHelm(Location loc) {

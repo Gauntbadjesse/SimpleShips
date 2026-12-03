@@ -35,6 +35,13 @@ public class Configuration {
 	int teleportDuration = TELEPORT_DURATION_DEFAULT;
 	int lerpDuration = LERP_DURATION_DEFAULT;
 
+	boolean walkableDecks = true;
+	boolean damageEnabled = true;
+	float minImpactPercent = 35f;
+	float floodSecondsPerLeak = 60f;
+	float bailSeconds = 45f;
+	int maxLeaks = 6;
+
 	Configuration() {
 	}
 
