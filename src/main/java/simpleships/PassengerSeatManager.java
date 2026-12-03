@@ -41,38 +41,18 @@ public class PassengerSeatManager implements Listener {
 		if( event.getAction() != Action.RIGHT_CLICK_BLOCK)
 			return;
 		ItemStack itemStack = event.getItem();
-		if(itemStack == null ) {
+		if(itemStack == null )
 			return;
-		}
 		ItemMeta meta = itemStack.getItemMeta();
 		if(meta == null )
 			return;
 
 		String type = meta.getPersistentDataContainer().get(Constants.ITEM_TYPE_KEY, PersistentDataType.STRING);
-		if(type == null || !Constants.PASSENGER_SEAT_ITEM_TYPE.equals(type))
+		if(!Constants.PASSENGER_SEAT_ITEM_TYPE.equals(type))
 			return;
 
-		Player player = event.getPlayer();
-		Block block = event.getClickedBlock();
-		if( block == null )
-			return;
-
-		if(!BlockSupport.isBlockAllowed(block.getType())) {
-			LOG(1,player,"Entity pad must be placed on an allowed block");
-			return;
-		}
-		if( BlockSupport.isLowerSlab(block)) {
-			LOG(1,player,"Entity pad can not be placed on a lower slab");
-			return;
-		}
-		event.setCancelled(true);
-
-		if( player.getGameMode() != GameMode.CREATIVE) {
-			itemStack.subtract(1);
-		}
-
-		PassengerSeat seat = new PassengerSeat(player.getFacing(), block.getLocation());
-		
+		// seats are now a real block (see CustomBlocks); older display seats keep working below
+		CustomBlockListener.placeSeat(event, itemStack);
 	}
 
 	@EventHandler
@@ -156,6 +136,7 @@ public class PassengerSeatManager implements Listener {
 
 		meta.displayName(Component.text(Constants.getStringFor(Constants.PASSENGER_SEAT_ITEM_TYPE)));
 		meta.getPersistentDataContainer().set(Constants.ITEM_TYPE_KEY, PersistentDataType.STRING, Constants.PASSENGER_SEAT_ITEM_TYPE);
+		meta.setItemModel(new org.bukkit.NamespacedKey(Constants.NAME_SPACE, "passenger_seat"));
 		itemStack.setItemMeta(meta);
 		return itemStack;
 	}

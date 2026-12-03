@@ -43,6 +43,7 @@ public class SimpleShipsPlugin extends JavaPlugin {
 	private EntityPadManager entityPadManager;
 	private PassengerSeatManager passengerSeatManager;
 	private ParrotPerchManager parrotPerchManager;
+	private ResourcePackServer resourcePackServer;
 	
 
 	@Override
@@ -53,6 +54,15 @@ public class SimpleShipsPlugin extends JavaPlugin {
 		loadConfiguration();
 
 		registerRecipes();
+		RecipeUnlocker recipeUnlocker = new RecipeUnlocker();
+		getServer().getPluginManager().registerEvents(recipeUnlocker, this);
+		recipeUnlocker.unlockForOnlinePlayers();
+
+		getServer().getPluginManager().registerEvents(new CustomBlockListener(this), this);
+		resourcePackServer = new ResourcePackServer(this);
+		getServer().getPluginManager().registerEvents(resourcePackServer, this);
+		resourcePackServer.start();
+
 		helmListener = new HelmListener(this);
 		entityManager = new EntityManager(this, helmListener);
 
@@ -82,6 +92,8 @@ public class SimpleShipsPlugin extends JavaPlugin {
 
 	@Override
 	public void onDisable() {
+		if( resourcePackServer != null )
+			resourcePackServer.stop();
 		if( helmListener != null )
 			helmListener.onDisable();
 		LOG(0,"Simple Ships plugin shutdown");
@@ -150,6 +162,8 @@ public class SimpleShipsPlugin extends JavaPlugin {
 	private void registerShipHelmRecipe() {
 		Bukkit.removeRecipe(Constants.SHIP_HELM_RECIPE_KEY);
 		Bukkit.removeRecipe(Constants.ENTITY_PAD_RECIPE_KEY);
+		Bukkit.removeRecipe(Constants.PASSENGER_SEAT_RECIPE_KEY);
+		Bukkit.removeRecipe(Constants.PARROT_PERCH_RECIPE_KEY);
 
 		ItemStack helmStack = HelmSeat.createShipHelmItemStack();
 		if( helmStack == null ) {

@@ -9,6 +9,18 @@ move-settings:
   teleport-duration:  3
   lerp-duration:      0
 
+# Textures for the helm wheel and passenger seat.
+# The pack is also saved as plugins/SimpleShipsPlugin/SimpleShips-resourcepack.zip
+# if you would rather merge it into your own server pack (then set serve: false).
+resource-pack:
+  # Download link sent to players. Default is the copy on GitHub, which works on any host.
+  # Set to "" to host it from this plugin instead (needs the port below open to players).
+  url:         "https://raw.githubusercontent.com/Gauntbadjesse/SimpleShips/main/resourcepack-dist/SimpleShips-resourcepack.zip"
+  serve:       true    # only used when url is ""
+  port:        8163    # TCP port for the pack download; must be reachable by players
+  public-host: ""      # address players use to reach this server, e.g. play.example.com
+  required:    false   # kick players who decline the pack
+
 #this defines the max ship parameters
 #A value of -1 indicates no limit
 ship-size:

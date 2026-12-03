@@ -37,8 +37,13 @@ public class HelmSeat {
 	}
 	
 	public HelmSeat(Location blockLocation, String helmId) {
+		this(blockLocation, helmId, true);
+	}
+
+	/** @param visible false for helms that are a real block (the displays exist but draw nothing) */
+	public HelmSeat(Location blockLocation, String helmId, boolean visible) {
 		World world = blockLocation.getWorld();
-		BlockData seatBlockData = Bukkit.createBlockData(Material.SPRUCE_TRAPDOOR);
+		BlockData seatBlockData = Bukkit.createBlockData(visible ? Material.SPRUCE_TRAPDOOR : Material.AIR);
 
 		Matrix4f transform = new Matrix4f().identity().translate(-0.5f, 0.90f, -0.25f).scale(1, 1, 0.5f);
 
@@ -58,7 +63,7 @@ public class HelmSeat {
 		Constants.markShipComponent(seat);
 
 		
-		BlockData postBlockData = Bukkit.createBlockData(Material.SPRUCE_FENCE);
+		BlockData postBlockData = Bukkit.createBlockData(visible ? Material.SPRUCE_FENCE : Material.AIR);
 		transform.identity().translate(-0.25f, 0.40f, -0.25f).scale(0.5f, 0.5f, 0.5f);
 
 		post = world.spawn(blockLocation.clone(), BlockDisplay.class, entity -> {
@@ -112,6 +117,7 @@ public class HelmSeat {
 
 		meta.displayName(Component.text(Constants.getStringFor(Constants.SHIP_HELM_ITEM_TYPE)));
 		meta.getPersistentDataContainer().set(Constants.ITEM_TYPE_KEY, PersistentDataType.STRING, Constants.SHIP_HELM_ITEM_TYPE);
+		meta.setItemModel(new org.bukkit.NamespacedKey(Constants.NAME_SPACE, "ship_helm"));
 		item.setItemMeta(meta);
 		return item;
 	}

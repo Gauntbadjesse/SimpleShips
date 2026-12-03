@@ -16,6 +16,7 @@ import org.bukkit.Input;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Entity;
@@ -93,28 +94,59 @@ public class HelmListener implements Listener {
 
 	static public void onPlayerPlaceEntity(PlayerInteractEvent event, ItemStack itemStack) {
 		Player player = event.getPlayer();
-		
+
 		Block block = event.getClickedBlock();
 		if( block == null )
 			return;
-
+		if( CustomBlocks.isCustom(block) && !player.isSneaking() )
+			return; // clicking an existing helm/seat uses it
 
 		if( !BlockSupport.isBlockAllowedForHelm(block.getType())) {
-			LOG(0, player, "Helm must be placed on an allowed block");
+			LOG(1, player, "The helm must be placed on top of a deck block (planks, logs, wool, glass...)");
 			return;
 		}
 		if( BlockSupport.isLowerSlab(block)) {
-			LOG(0, player, "Helm can not be placed on a lower slab");
+			LOG(1, player, "Helm can not be placed on a lower slab");
 			return;
 		}
-			
-		
-		Ship ship = new Ship(player.getFacing(), block.getLocation());
+		Block helmBlock = block.getRelative(BlockFace.UP);
+		if( !helmBlock.isReplaceable() ) {
+			LOG(1, player, "The helm needs an empty space above the deck");
+			return;
+		}
+
+		BlockFace facing = player.getFacing();
+		Ship ship = new Ship(facing, block.getLocation());
 		shipById.put(ship.getUniqueIdStr(), ship);
+
+		// the helm itself is a real, mineable block that rides along with the ship
+		helmBlock.setBlockData(CustomBlocks.create(CustomBlocks.Kind.HELM, facing), false);
+		CustomBlockListener.playPlace(helmBlock);
 
 		if(player.getGameMode() != GameMode.CREATIVE) {
 			itemStack.subtract(1);
 		}
+	}
+
+	static Ship findShipByHelmBlock(Block block) {
+		for(Ship ship : shipById.values()) {
+			if( block.equals(ship.getHelmBlock()) )
+				return ship;
+		}
+		return null;
+	}
+
+	static void mountShip(Player player, Ship ship) {
+		ship.mount(player);
+		mountedPlayers.put(ship.getUniqueIdStr(), player);
+		playerToShip.put(player.getUniqueId(), ship);
+	}
+
+	static void removeShip(Ship ship) {
+		if( ship == null )
+			return;
+		ship.removeHelm();
+		shipById.remove(ship.getUniqueIdStr());
 	}
 
 

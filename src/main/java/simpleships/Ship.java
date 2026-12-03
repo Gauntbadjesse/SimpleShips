@@ -119,7 +119,8 @@ public class Ship {
 		helmAnchor.getPersistentDataContainer().set(Constants.ITEM_TYPE_KEY, PersistentDataType.STRING, Constants.SHIP_HELM_ITEM_TYPE);
 		helmAnchor.getPersistentDataContainer().set(Constants.SHIP_HELM_ID_KEY, PersistentDataType.STRING, getUniqueIdStr());
 
-		helmSeat = new HelmSeat(helmLocation.clone(), getUniqueIdStr());
+		// new helms are a real block above the anchor, so the old display seat is hidden
+		helmSeat = new HelmSeat(helmLocation.clone(), getUniqueIdStr(), false);
 
 	}
 
@@ -131,13 +132,21 @@ public class Ship {
 		this.helmAnchor = existingHelm;
 		helmSeat = HelmSeat.findForHelm(existingHelm.getLocation(), shipHelmId);
 		if( helmSeat == null ) {
-			helmSeat = new HelmSeat(existingHelm.getLocation(), shipHelmId);
+			helmSeat = new HelmSeat(existingHelm.getLocation(), shipHelmId,
+				!CustomBlocks.isCustom(existingHelm.getLocation().getBlock().getRelative(BlockFace.UP)));
 		}
 	}
 																		
 
 	public String getUniqueIdStr() {
 		return uniqueId.toString();
+	}
+
+	/** The real helm block sits directly above the anchor's block. */
+	public Block getHelmBlock() {
+		if( helmAnchor == null || !helmAnchor.isValid() )
+			return null;
+		return helmAnchor.getLocation().getBlock().getRelative(BlockFace.UP);
 	}
 	
 	public void removeHelm() {
@@ -483,6 +492,8 @@ public class Ship {
 		helmLoc.setYaw(this.shipYaw);
 
 		List<BlockAndState> restoredBlocks = new ArrayList<>();
+		List<Block> customBlockSpots = new ArrayList<>();
+		List<BlockData> customBlockData = new ArrayList<>();
 		Vector3f rotated = new Vector3f();
 		for(MaterializedBlock mb : shipBlocks ) {
 			if(mb.display() != null ) 
@@ -538,6 +549,14 @@ public class Ship {
 					rotateMultipleFacing(mf, shipYawAtAssemble, finalYaw);
 				}
 			}
+			// helm / seat blocks: turn them with the ship and re-apply after the
+			// physics refresh below, which would otherwise reset the note block
+			if( CustomBlocks.isCustom(data) ) {
+				if( isRotated )
+					data = CustomBlocks.rotate(data, shipYawAtAssemble, finalYaw);
+				customBlockSpots.add(block);
+				customBlockData.add(data);
+			}
 			block.setBlockData(data, false);
 			block.getState().update(true, false);
 			restoredBlocks.add(new BlockAndState(block,state,mb.inventoryContents()));
@@ -568,6 +587,9 @@ public class Ship {
 			}
 
 		}
+
+		for(int i = 0; i < customBlockSpots.size(); i++)
+			customBlockSpots.get(i).setBlockData(customBlockData.get(i), false);
 
 		//rerunning the restore to handle inventory because double chests
 		//need to be setup correctly before we do this

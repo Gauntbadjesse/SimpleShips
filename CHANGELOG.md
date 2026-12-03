@@ -1,5 +1,22 @@
 # Changelog
 
+## 26.2-1.7
+
+* Resource pack is now sent from a public GitHub link by default, so it downloads on hosted servers (fixes purple helm/seat textures)
+* New `resource-pack.url` config option; set it to "" to use the built-in pack server instead
+
+## 26.2-1.6
+
+* The ship helm and passenger seat are now real blocks: they mine like wood (axes help), show break cracks and drop their item
+* Right click the helm block to steer, right click a seat block to sit
+* New helm wheel and seat models/textures, delivered by a built-in resource pack (see `resource-pack` in config.yml)
+* Helm and seat items show their new models in the inventory
+* Helms and display seats placed with older versions keep working
+
+## 26.2-1.5
+
+* Ship helm, passenger seat, entity pad and parrot perch recipes now show in the crafting recipe book (unlocked for every player on join)
+
 ## 26.2-1.4
 
 * Moved speed settings into the config file for better tuning

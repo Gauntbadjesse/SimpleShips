@@ -14,7 +14,7 @@ static def getTime() {
 }
 
 // Set version to version property if supplied
-String shortVersion = "26.2-1.4"
+String shortVersion = "26.2-1.7"
 if (hasProperty('ver')) {
     if (ver.charAt(0) == "v") {
         shortVersion = ver.substring(1).toUpperCase()
@@ -78,6 +78,23 @@ processResources {
     }
 }
 
+
+// Zip resourcepack/ into the jar so the plugin can hand it to players
+def resourcePackZip = tasks.register('resourcePackZip', Zip) {
+    from 'resourcepack'
+    archiveFileName = 'SimpleShips-resourcepack.zip'
+    destinationDirectory = layout.buildDirectory.dir('generated-resources/pack')
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+sourceSets.main.resources.srcDir(layout.buildDirectory.dir('generated-resources/pack'))
+processResources.dependsOn resourcePackZip
+// keep a copy in the repo so GitHub can serve it to players
+def copyPackForRepo = tasks.register('copyPackForRepo', Copy) {
+    from resourcePackZip
+    into 'resourcepack-dist'
+}
+assemble.dependsOn copyPackForRepo
 
 shadowJar {
     archiveClassifier.set('')
