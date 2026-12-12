@@ -76,7 +76,7 @@ public class ResourcePackServer implements Listener {
 		int port = cfg == null ? 8163 : cfg.getInt("port", 8163);
 		String host = cfg == null ? "" : cfg.getString("public-host", "");
 		required = cfg != null && cfg.getBoolean("required", false);
-		prompt = Component.text("SimpleShips uses this pack for the ship helm and seats.", NamedTextColor.GOLD);
+		prompt = Component.text("NewLifeSMP needs this pack for ship helms, seats and the Diamond Upgrade Template.", NamedTextColor.GOLD);
 
 		plugin.getLogger().info("Resource pack written to " + out.getPath() + " (sha1 " + HexFormat.of().formatHex(sha1) + ")");
 
