@@ -59,6 +59,7 @@ public class SimpleShipsPlugin extends JavaPlugin {
 		recipeUnlocker.unlockForOnlinePlayers();
 
 		getServer().getPluginManager().registerEvents(new CustomBlockListener(this), this);
+		getServer().getPluginManager().registerEvents(new DockedShipBlocks(), this);
 		resourcePackServer = new ResourcePackServer(this);
 		getServer().getPluginManager().registerEvents(resourcePackServer, this);
 		resourcePackServer.start();

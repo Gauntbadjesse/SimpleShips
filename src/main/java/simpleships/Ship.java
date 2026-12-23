@@ -703,6 +703,12 @@ public class Ship {
 		for(Location r : toRemove)
 			hullBottom.merge(((long)r.getBlockX() << 32) ^ (r.getBlockZ() & 0xffffffffL), r.getBlockY(), Math::min);
 
+		// the ship is leaving: its blocks are no longer docked-ship blocks
+		List<Block> leaving = new ArrayList<>(toRemove.size());
+		for(Location r : toRemove)
+			leaving.add(r.getBlock());
+		DockedShipBlocks.unmark(leaving);
+
 		for(Location remove : toRemove) {
 			Material mat = Material.AIR;
 			if( remove.getBlock().getBlockData() instanceof Waterlogged waterlogged) {
@@ -885,6 +891,12 @@ public class Ship {
 
 		for(int i = 0; i < customBlockSpots.size(); i++)
 			customBlockSpots.get(i).setBlockData(customBlockData.get(i), false);
+
+		// tag the docked hull so structural plugins (BridgeFalls) leave it alone
+		List<Block> docked = new ArrayList<>(restoredBlocks.size());
+		for(BlockAndState restoredBlock : restoredBlocks)
+			docked.add(restoredBlock.block());
+		DockedShipBlocks.mark(docked);
 
 		//rerunning the restore to handle inventory because double chests
 		//need to be setup correctly before we do this
