@@ -43,6 +43,7 @@ import org.bukkit.block.Container;
 import org.bukkit.block.Shelf;
 import org.bukkit.block.Sign;
 import org.bukkit.block.Skull;
+import org.bukkit.block.TileState;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.Directional;
 import org.bukkit.block.data.Levelled;
@@ -661,6 +662,12 @@ public class Ship {
 			}
 		}
 		
+		// a ship must not carry off a chest that another team locked
+		if( canAssemble && !TeamLocks.canMoveAll(pilot, toRemove) ) {
+			pilot.sendMessage("\u00a7cThis can't sail: a chest on board is locked by another team.");
+			canAssemble = false;
+		}
+
 		if(!canAssemble ) {
 			for(MaterializedBlock mb : shipBlocks ) {
 				if(mb.display() != null ) 
@@ -908,6 +915,12 @@ public class Ship {
 				ItemStack[] ic = restoredBlock.inventoryContents();
 				if( ic != null )
 					container.getInventory().setContents(ic);
+
+				// data other plugins keep in the block, such as team chest locks
+				if( restoredBlock.state() instanceof TileState before && block.getState(false) instanceof TileState now ) {
+					before.getPersistentDataContainer().copyTo(now.getPersistentDataContainer(), true);
+					now.update();
+				}
 			}
 		}
 

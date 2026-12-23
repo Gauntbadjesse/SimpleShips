@@ -1,5 +1,10 @@
 # Changelog
 
+## 26.3-3.2
+
+* With NewLifeTeams installed, a ship won't sail with a chest on board that another team has locked
+* Chests and other containers keep data that plugins store in them (such as team locks) when the ship docks
+
 ## 26.3-3.1
 
 * Smooth sailing is back: under way the ship glides; the moment she stops she drops anchor and is real blocks
